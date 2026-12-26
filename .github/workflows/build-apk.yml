@@ -18,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
+    env:
+      GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,49 +31,78 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Configure Android SDK & verify required files
+      - name: Configure Android SDK (API 37 + build-tools)
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            SDK_DIR="$HOME/android-sdk"
+            mkdir -p "$SDK_DIR"
+          fi
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
 
+          # Make only writable target folders owned by runner (never chmod system binaries)
+          for sub in licenses platforms build-tools platform-tools; do
+            if [ ! -d "$SDK_DIR/$sub" ]; then
+              sudo mkdir -p "$SDK_DIR/$sub" 2>/dev/null || mkdir -p "$SDK_DIR/$sub"
+            fi
+            if [ ! -w "$SDK_DIR/$sub" ]; then
+              sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR/$sub"
+            fi
+          done
+
+          # Locate existing sdkmanager or install latest command-line tools
           SDKMANAGER=""
           if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           else
-            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f -executable 2>/dev/null | head -n 1 || true)"
           fi
 
           if [ -z "$SDKMANAGER" ]; then
-            mkdir -p "$SDK_DIR/cmdline-tools"
-            curl -sSL -o /tmp/cmdline-tools.zip \
+            TMP_DIR="$(mktemp -d)"
+            curl -sSL -o "$TMP_DIR/cmdline-tools.zip" \
               "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
-            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unpack
-            rm -rf "$SDK_DIR/cmdline-tools/latest"
-            mv /tmp/cmdline-tools-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
+            unzip -q "$TMP_DIR/cmdline-tools.zip" -d "$TMP_DIR/unpack"
+            sudo mkdir -p "$SDK_DIR/cmdline-tools" 2>/dev/null || mkdir -p "$SDK_DIR/cmdline-tools"
+            sudo rm -rf "$SDK_DIR/cmdline-tools/latest" 2>/dev/null || rm -rf "$SDK_DIR/cmdline-tools/latest"
+            sudo mv "$TMP_DIR/unpack/cmdline-tools" "$SDK_DIR/cmdline-tools/latest" 2>/dev/null || mv "$TMP_DIR/unpack/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+            sudo chmod +x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" 2>/dev/null || chmod +x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            rm -rf "$TMP_DIR"
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           fi
 
-          if [ ! -w "$SDK_DIR" ]; then
-            sudo mkdir -p "$SDK_DIR/licenses" "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
-            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR/licenses" "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
+          # Accept all Android SDK licenses
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+
+          # Ensure platform-tools, build-tools (36 & 37), and platform 37 are installed
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "build-tools;36.0.0" "build-tools;37.0.0" || \
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "build-tools;36.0.0" || true
+
+          if [ ! -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -d "$SDK_DIR/platforms/android-37" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-37.0" || \
+              "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-37" || \
+              "$SDKMANAGER" --sdk_root="$SDK_DIR" --channel=1 "platforms;android-37.0" || true
           fi
 
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-
-          "$SDKMANAGER" "platform-tools" "build-tools;36.0.0" || true
-          "$SDKMANAGER" "platforms;android-37.0" || "$SDKMANAGER" "platforms;android-37" || true
+          # Bridge API 37 directory name mismatch (android-37.0 <-> android-37)
+          if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+            ln -s "$SDK_DIR/platforms/android-37.0" "$SDK_DIR/platforms/android-37"
+          elif [ -d "$SDK_DIR/platforms/android-37" ] && [ ! -e "$SDK_DIR/platforms/android-37.0" ]; then
+            ln -s "$SDK_DIR/platforms/android-37" "$SDK_DIR/platforms/android-37.0"
+          fi
 
           echo "--- Installed SDK platforms ---"
           ls -la "$SDK_DIR/platforms" || true
+          echo "--- Installed build-tools ---"
+          ls -la "$SDK_DIR/build-tools" || true
           echo "--- Checking Firebase config files ---"
-          ls -la app/google-services.json app/src/main/res/values/firebase_applet_config.xml || echo "WARNING: Firebase config missing in repo!"
+          ls -la app/google-services.json app/src/main/res/values/firebase_applet_config.xml 2>&1 || true
 
-      - name: Setup Gradle 9.3.1
+      - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.3.1"
+          gradle-home-cache-cleanup: true
 
       - name: Ensure CI debug keystore exists (zero-setup installable APK)
         run: |
@@ -89,23 +121,28 @@ jobs:
       - name: Build installable APK
         run: |
           set -o pipefail
-          GRADLE_CMD="gradle"
-          if [ -f ./gradlew ]; then
+          if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
             GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
           fi
           $GRADLE_CMD :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
             --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             2>&1 | tee build-debug.log
 
       - name: Show concise failure summary
         if: failure()
         run: |
-          echo "=== FAILURE SUMMARY ==="
-          grep -nE "e: |ERROR:|FAILURE:|What went wrong:|Execution failed|Could not|Unresolved|AAPT|OutOfMemory" build-debug.log | tail -n 40 || tail -n 50 build-debug.log
+          if [ -f build-debug.log ]; then
+            echo "=== FAILURE SUMMARY ==="
+            grep -nE "e: |ERROR:|FAILURE:|What went wrong:|Execution failed|Could not|Unresolved|AAPT|OutOfMemory|Failed to find target|No matching" build-debug.log | tail -n 50 || tail -n 60 build-debug.log
+          else
+            echo "build-debug.log was not created (failed before Gradle build step)."
+          fi
 
       - name: Upload build log on failure
         if: failure()
