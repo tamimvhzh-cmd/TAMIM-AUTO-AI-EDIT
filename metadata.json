@@ -1,0 +1,6 @@
+{
+  "name": "Tamim Auto Edit AI",
+  "description": "One-click AI photo and video auto-editor with cloud access keys, admin panel, and deep crimson, emerald, and gold design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
