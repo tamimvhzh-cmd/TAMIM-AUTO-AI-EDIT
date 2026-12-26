@@ -106,7 +106,9 @@ fun AccessGateScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     var passwordInput by remember { mutableStateOf("") }
     var isGoogleSigningIn by remember { mutableStateOf(false) }
@@ -292,7 +294,8 @@ fun AccessGateScreen(
                             }
                         }
 
-                        googleAuthError?.let { err ->
+                        val visibleAuthError = googleAuthError ?: redeemError
+                        visibleAuthError?.let { err ->
                             Spacer(modifier = Modifier.height(14.dp))
                             InlineAlertBanner(text = err, isError = true)
                         }

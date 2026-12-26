@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.core.isFirebaseReady
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -43,12 +44,21 @@ private fun resolveWebClientId(context: Context): String? {
 
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (!isFirebaseReady(context) || credentialManager == null) {
+        onUnauthenticated()
+        return
+    }
+    val hasUser = try {
+        Firebase.auth.currentUser != null
+    } catch (_: Exception) {
+        false
+    }
+    if (hasUser) {
         onAuthSuccess()
         return
     }
@@ -91,12 +101,20 @@ fun attemptAutoSignIn(
 
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
 ) {
+    if (!isFirebaseReady(context)) {
+        onAuthError("Firebase কনফিগারেশন পাওয়া যায়নি (app/google-services.json Missing)।")
+        return
+    }
+    if (credentialManager == null) {
+        onAuthError("এই ডিভাইসে Google Credential Manager পাওয়া যায়নি।")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Activity পাওয়া যায়নি। অ্যাপটি আবার চালু করুন।")
         return
@@ -135,18 +153,22 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutUser(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {},
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (_: Exception) {
+                    // Ignore if Firebase was not initialized
+                }
                 onSignOutComplete()
             }
         }

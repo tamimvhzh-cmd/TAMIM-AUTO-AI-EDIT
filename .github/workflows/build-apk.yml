@@ -157,6 +157,11 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Tamim-Auto-Edit-AI.apk
           ls -lh dist/Tamim-Auto-Edit-AI.apk
+          if [ -f app/google-services.json ]; then
+            echo "FIREBASE_NOTE=Firebase config (app/google-services.json) included." >> "$GITHUB_ENV"
+          else
+            echo "FIREBASE_NOTE=WARNING: app/google-services.json is missing in this GitHub repo — add it to enable Google Sign-In and Cloud sync." >> "$GITHUB_ENV"
+          fi
 
       - name: Publish GitHub Release with direct APK download
         if: success()
@@ -167,6 +172,7 @@ jobs:
           body: |
             Directly installable Android APK for **Tamim Auto Edit AI**.
             Tap `Tamim-Auto-Edit-AI.apk` below to download and install directly (no ZIP).
+            ${{ env.FIREBASE_NOTE }}
             Support: https://t.me/Tamim_supports
           files: dist/Tamim-Auto-Edit-AI.apk
           make_latest: "true"
