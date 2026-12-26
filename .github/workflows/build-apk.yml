@@ -158,23 +158,15 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk dist/Tamim-Auto-Edit-AI.apk
           ls -lh dist/Tamim-Auto-Edit-AI.apk
 
-      - name: Upload APK Artifact (Direct Download)
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tamim-Auto-Edit-AI-APK
-          path: dist/Tamim-Auto-Edit-AI.apk
-          if-no-files-found: error
-          retention-days: 30
-
       - name: Publish GitHub Release with direct APK download
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        if: success()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('apk-build-{0}', github.run_number) }}
           name: Tamim Auto Edit AI APK #${{ github.run_number }}
           body: |
             Directly installable Android APK for **Tamim Auto Edit AI**.
-            Download `Tamim-Auto-Edit-AI.apk` below and install it on your Android device.
+            Tap `Tamim-Auto-Edit-AI.apk` below to download and install directly (no ZIP).
             Support: https://t.me/Tamim_supports
           files: dist/Tamim-Auto-Edit-AI.apk
           make_latest: "true"
