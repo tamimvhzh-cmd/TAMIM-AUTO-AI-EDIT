@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Configure pre-installed Android SDK & accept licenses
+      - name: Configure Android SDK & verify required files
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
@@ -42,7 +42,6 @@ jobs:
           fi
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "cmdline-tools missing; downloading latest command-line tools..."
             mkdir -p "$SDK_DIR/cmdline-tools"
             curl -sSL -o /tmp/cmdline-tools.zip \
               "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
@@ -53,13 +52,9 @@ jobs:
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           fi
 
-          if [ ! -x "$SDKMANAGER" ]; then
-            sudo chmod +x "$SDKMANAGER" 2>/dev/null || chmod +x "$SDKMANAGER"
-          fi
-
           if [ ! -w "$SDK_DIR" ]; then
             sudo mkdir -p "$SDK_DIR/licenses" "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
-            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR/licenses" "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
           fi
 
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
@@ -67,8 +62,10 @@ jobs:
           "$SDKMANAGER" "platform-tools" "build-tools;36.0.0" || true
           "$SDKMANAGER" "platforms;android-37.0" || "$SDKMANAGER" "platforms;android-37" || true
 
-          echo "Using Android SDK at: $SDK_DIR"
+          echo "--- Installed SDK platforms ---"
           ls -la "$SDK_DIR/platforms" || true
+          echo "--- Checking Firebase config files ---"
+          ls -la app/google-services.json app/src/main/res/values/firebase_applet_config.xml || echo "WARNING: Firebase config missing in repo!"
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
@@ -91,12 +88,32 @@ jobs:
 
       - name: Build installable APK
         run: |
+          set -o pipefail
+          GRADLE_CMD="gradle"
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --stacktrace --no-daemon
-          else
-            gradle :app:assembleDebug --stacktrace --no-daemon
+            GRADLE_CMD="./gradlew"
           fi
+          $GRADLE_CMD :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            2>&1 | tee build-debug.log
+
+      - name: Show concise failure summary
+        if: failure()
+        run: |
+          echo "=== FAILURE SUMMARY ==="
+          grep -nE "e: |ERROR:|FAILURE:|What went wrong:|Execution failed|Could not|Unresolved|AAPT|OutOfMemory" build-debug.log | tail -n 40 || tail -n 50 build-debug.log
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-debug-log
+          path: build-debug.log
+          if-no-files-found: ignore
 
       - name: Prepare named APK file
         run: |
