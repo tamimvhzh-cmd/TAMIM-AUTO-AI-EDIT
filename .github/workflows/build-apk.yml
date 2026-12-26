@@ -53,7 +53,15 @@ jobs:
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           fi
 
-          chmod +x "$SDKMANAGER"
+          if [ ! -x "$SDKMANAGER" ]; then
+            sudo chmod +x "$SDKMANAGER" 2>/dev/null || chmod +x "$SDKMANAGER"
+          fi
+
+          if [ ! -w "$SDK_DIR" ]; then
+            sudo mkdir -p "$SDK_DIR/licenses" "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
+          fi
+
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
 
           "$SDKMANAGER" "platform-tools" "build-tools;36.0.0" || true
