@@ -44,6 +44,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "1087200897293-hjva875vpdvju3lb50qbkqeigsadt519.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.tamimedit.qvtxrm",
+            "certificate_hash": "27f2de117720d57d27825064fb51c6a0bda03c44"
+          }
+        },
+        {
           "client_id": "1087200897293-sq5imkpm388bjumorbeks2vlt5imlcgm.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
