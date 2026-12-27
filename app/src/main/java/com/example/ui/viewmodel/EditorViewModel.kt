@@ -31,7 +31,7 @@ data class PhotoEditorUiState(
     val hasPersonCutout: Boolean = false,
     val recipe: PhotoEditRecipe? = null,
     val baseAutoRecipe: PhotoEditRecipe? = null,
-    val activePresetId: String = "clean_hd",
+    val activePresetId: String = "sky_green",
     val isLoadingImage: Boolean = false,
     val isAnalyzing: Boolean = false,
     val isRendering: Boolean = false,
@@ -48,7 +48,7 @@ data class VideoEditorUiState(
     val height: Int = 0,
     val keyframes: List<Bitmap> = emptyList(),
     val plan: VideoEditPlan? = null,
-    val activePresetId: String = "auto",
+    val activePresetId: String = "sky_green",
     val isInspecting: Boolean = false,
     val isAnalyzing: Boolean = false,
     val isExporting: Boolean = false,
@@ -136,13 +136,10 @@ class EditorViewModel : ViewModel() {
                         isAnalyzing = false,
                         isRendering = true,
                         hasPersonCutout = hasCutout,
-                        recipe = recipe,
-                        baseAutoRecipe = recipe,
-                        activePresetId = "clean_hd",
                         statusBanner = if (hasCutout) {
-                            "ব্যাকগ্রাউন্ড কাটআউট সম্পন্ন — DSLR বোকেহ ও ক্লিন HD রেন্ডার হচ্ছে..."
+                            "ব্যাকগ্রাউন্ড কাটআউট সম্পন্ন — DSLR Sky & Green রেন্ডার হচ্ছে..."
                         } else {
-                            "ক্লিন HD ও শার্পনেস রেন্ডার হচ্ছে..."
+                            "DSLR Sky & Green ও HD শার্পনেস রেন্ডার হচ্ছে..."
                         },
                     )
                 }
@@ -151,8 +148,11 @@ class EditorViewModel : ViewModel() {
                 _photoState.update {
                     it.copy(
                         editedBitmap = edited,
+                        recipe = recipe,
+                        baseAutoRecipe = recipe,
+                        activePresetId = "sky_green",
                         isRendering = false,
-                        statusBanner = "অটো এডিট সম্পন্ন! Clean HD, Portrait Glow অথবা Vibrant Cinema বেছে নিন।",
+                        statusBanner = "অটো এডিট সম্পন্ন! Sky & Green, Clean HD, Portrait Glow অথবা Vibrant Cinema বেছে নিন।",
                     )
                 }
             } catch (e: CancellationException) {
@@ -302,7 +302,7 @@ class EditorViewModel : ViewModel() {
                 _videoState.update {
                     it.copy(
                         plan = plan,
-                        activePresetId = "auto",
+                        activePresetId = "sky_green",
                         isAnalyzing = false,
                         statusBanner = "ভিডিও এডিট প্ল্যান প্রস্তুত (${plan.styleName})!",
                     )

@@ -128,7 +128,7 @@ fun PhotoEditorScreen(
                 ) {
                     RoyalStatusPill(text = "◀ BEFORE", accentColor = MutedGoldText)
                     RoyalStatusPill(
-                        text = if (state.hasPersonCutout) "AI CUTOUT BOKEH" else "CRISP HD",
+                        text = if (state.hasPersonCutout) "AI SKY & GREEN" else "CRISP HD",
                         accentColor = GoldPrimary,
                     )
                     RoyalStatusPill(text = "AFTER ▶", accentColor = EmeraldBright)

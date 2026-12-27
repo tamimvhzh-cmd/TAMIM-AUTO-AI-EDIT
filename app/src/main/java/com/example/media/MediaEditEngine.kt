@@ -24,8 +24,12 @@ import androidx.annotation.OptIn
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.RgbAdjustment
+import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -108,13 +112,20 @@ object MediaEditEngine {
         )
     }
 
+    private fun ensureMutable(bitmap: Bitmap): Bitmap =
+        if (bitmap.isMutable && bitmap.config == Bitmap.Config.ARGB_8888) {
+            bitmap
+        } else {
+            bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        }
+
     /**
-     * Pro Offline Photo Auto-Edit Pipeline:
-     * 1) Pixel-accurate ML Kit person cutout separates subject (sharp) from entire background (creamy DSLR bokeh)
-     * 2) Neutral skin-safe color matrix (zero reddish/orange wash)
-     * 3) Gentle neutral subject exposure lift (optional Portrait Glow)
-     * 4) True pixel-level Unsharp Mask clarity pass (eyes, hair, eyebrows & fabric become crisp HD!)
-     * 5) Clean subtle edge vignette
+     * Pro Offline DSLR Outdoor Portrait Pipeline (Crash-Safe, Always Mutable):
+     * 1) Neutral skin-safe tone/contrast matrix + clean black-point S-curve
+     * 2) Selective HSL shaping (vivid azure sky + fresh emerald green foliage + shielded skin hues!)
+     * 3) True mutable pixel-level Unsharp Mask clarity pass (razor-sharp eyes, hair, shirt)
+     * 4) Optional neutral portrait subject exposure lift (zero orange/red glow)
+     * 5) Real ML Kit pixel-accurate person cutout with smooth creamy DSLR background bokeh
      */
     suspend fun applyPhotoRecipe(
         source: Bitmap,
@@ -125,7 +136,7 @@ object MediaEditEngine {
         val h = source.height
         val colorFilter = ColorMatrixColorFilter(buildColorMatrix(recipe))
 
-        // Step 1: Graded sharp foreground source
+        // Step 1: Graded sharp foreground source (mutable ARGB_8888)
         val gradedSharp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         Canvas(gradedSharp).drawBitmap(
             source,
@@ -136,32 +147,47 @@ object MediaEditEngine {
             },
         )
 
-        // Step 2: True Unsharp Mask Clarity Pass on sharp subject/frame
-        val clarifiedSharp = if (recipe.sharpness > 0.05f) {
-            applyUnsharpMask(gradedSharp, amount = recipe.sharpness * 1.15f).also {
-                if (it != gradedSharp) gradedSharp.recycle()
-            }
-        } else {
-            gradedSharp
-        }
+        // Step 2: Selective Sky & Green HSL pop (skin-protected!) + clean black/white depth
+        val isSkyGreenBoost = recipe.styleName.contains("Sky", ignoreCase = true) ||
+            recipe.styleName.contains("Vibrant", ignoreCase = true) ||
+            recipe.styleName.contains("Emerald", ignoreCase = true)
+        val skyBoost = if (isSkyGreenBoost) 1.0f else if (recipe.styleName.contains("Moody", ignoreCase = true)) 0.35f else 0.55f
+        val greenBoost = if (isSkyGreenBoost) 1.0f else if (recipe.styleName.contains("Moody", ignoreCase = true)) 0.25f else 0.45f
+        val hslSharp = applySelectiveOutdoorHsl(
+            src = gradedSharp,
+            skyBoost = skyBoost,
+            greenBoost = greenBoost,
+            blackDepth = if (isSkyGreenBoost) 0.28f else 0.14f,
+        )
+        if (hslSharp != gradedSharp) gradedSharp.recycle()
 
-        // Step 3: Subtle neutral exposure lift ONLY on the subject (no orange/red glow!)
+        // Step 3: True Unsharp Mask Clarity Pass (guaranteed MUTABLE output!)
+        val clarifiedSharp = ensureMutable(
+            if (recipe.sharpness > 0.05f) {
+                applyUnsharpMask(hslSharp, amount = recipe.sharpness * 1.1f).also {
+                    if (it != hslSharp) hslSharp.recycle()
+                }
+            } else {
+                hslSharp
+            },
+        )
+
+        // Step 4: Gentle neutral subject exposure lift (no orange/red wash)
         if (recipe.faceLift > 0.03f) {
             val liftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                val liftAmount = (recipe.faceLift * 0.22f).coerceIn(0f, 0.14f)
+                val liftAmount = (recipe.faceLift * 0.18f).coerceIn(0f, 0.12f)
                 this.colorFilter = ColorMatrixColorFilter(
                     ColorMatrix(
                         floatArrayOf(
-                            1f + liftAmount, 0f, 0f, 0f, liftAmount * 14f,
-                            0f, 1f + liftAmount, 0f, 0f, liftAmount * 14f,
-                            0f, 0f, 1f + liftAmount, 0f, liftAmount * 15f,
+                            1f + liftAmount, 0f, 0f, 0f, liftAmount * 12f,
+                            0f, 1f + liftAmount, 0f, 0f, liftAmount * 12f,
+                            0f, 0f, 1f + liftAmount, 0f, liftAmount * 13f,
                             0f, 0f, 0f, 1f, 0f,
                         ),
                     ),
                 )
             }
             if (personMask != null && !personMask.isRecycled) {
-                // Apply neutral lift strictly inside the detected person silhouette
                 val lifted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val lc = Canvas(lifted)
                 lc.drawBitmap(clarifiedSharp, 0f, 0f, liftPaint)
@@ -172,7 +198,6 @@ object MediaEditEngine {
                 Canvas(clarifiedSharp).drawBitmap(lifted, 0f, 0f, null)
                 lifted.recycle()
             } else {
-                // Mild center-soft neutral lift when no person mask is available
                 val lifted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val lc = Canvas(lifted)
                 lc.drawBitmap(clarifiedSharp, 0f, 0f, liftPaint)
@@ -182,7 +207,7 @@ object MediaEditEngine {
                         w / 2f,
                         h * 0.45f,
                         max(w, h) * 0.55f,
-                        intArrayOf(Color.WHITE, Color.argb(140, 255, 255, 255), Color.TRANSPARENT),
+                        intArrayOf(Color.WHITE, Color.argb(110, 255, 255, 255), Color.TRANSPARENT),
                         floatArrayOf(0f, 0.5f, 1f),
                         Shader.TileMode.CLAMP,
                     )
@@ -193,30 +218,36 @@ object MediaEditEngine {
             }
         }
 
-        // Step 4: Composite real ML Kit DSLR background blur behind sharp person cutout
+        // Step 5: Composite real ML Kit DSLR background blur behind sharp person cutout
         val output: Bitmap = if (personMask != null && !personMask.isRecycled && recipe.backgroundBlur > 0.04f) {
             val base = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(base)
 
-            // Higher-resolution smooth bokeh pass (eliminates blocky pixelation)
-            val blurScale = (0.32f - recipe.backgroundBlur * 0.19f).coerceIn(0.11f, 0.34f)
+            // Build graded+HSL background with smooth creamy multi-pass DSLR bokeh
+            val blurScale = (0.34f - recipe.backgroundBlur * 0.21f).coerceIn(0.11f, 0.34f)
             val sw = (w * blurScale).roundToInt().coerceAtLeast(32)
             val sh = (h * blurScale).roundToInt().coerceAtLeast(32)
             val small = Bitmap.createScaledBitmap(source, sw, sh, true)
-            val radius = (2 + (recipe.backgroundBlur * 7f).roundToInt()).coerceIn(2, 10)
+            val radius = (2 + (recipe.backgroundBlur * 8f).roundToInt()).coerceIn(2, 11)
             val blurredSmall = fastBoxBlur(small, radius = radius)
             if (small != blurredSmall) small.recycle()
-            val blurredFull = Bitmap.createScaledBitmap(blurredSmall, w, h, true)
-            blurredSmall.recycle()
+            val gradedBgSmall = applySelectiveOutdoorHsl(
+                src = blurredSmall,
+                skyBoost = skyBoost * 1.15f,
+                greenBoost = greenBoost * 1.15f,
+                blackDepth = if (isSkyGreenBoost) 0.22f else 0.10f,
+            )
+            if (gradedBgSmall != blurredSmall) blurredSmall.recycle()
+            val blurredFull = Bitmap.createScaledBitmap(gradedBgSmall, w, h, true)
+            if (blurredFull != gradedBgSmall) gradedBgSmall.recycle()
 
-            // Background gets slightly richer depth so sharp person pops naturally
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 this.colorFilter = colorFilter
             }
             canvas.drawBitmap(blurredFull, 0f, 0f, bgPaint)
             blurredFull.recycle()
 
-            // Cut exact person silhouette out of clarifiedSharp and layer cleanly on top
+            // Layer razor-sharp person silhouette cleanly on top of creamy bokeh background
             val subjectOnly = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val sc = Canvas(subjectOnly)
             sc.drawBitmap(clarifiedSharp, 0f, 0f, null)
@@ -232,39 +263,107 @@ object MediaEditEngine {
             clarifiedSharp
         }
 
-        // Step 5: Clean, subtle cinematic edge vignette
+        val finalMutable = ensureMutable(output)
         if (recipe.vignette > 0.03f) {
-            val vigRadius = (max(w, h) * 0.80f).coerceAtLeast(100f)
-            val edgeAlpha = (recipe.vignette * 135f).roundToInt().coerceIn(0, 130)
+            val vigRadius = (max(w, h) * 0.82f).coerceAtLeast(100f)
+            val edgeAlpha = (recipe.vignette * 125f).roundToInt().coerceIn(0, 120)
             val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
                     w / 2f,
                     h / 2f,
                     vigRadius,
-                    intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(edgeAlpha, 8, 12, 10)),
+                    intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(edgeAlpha, 6, 10, 12)),
                     floatArrayOf(0f, 0.58f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             }
-            Canvas(output).drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
+            Canvas(finalMutable).drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
         }
-
-        output
+        finalMutable
     }
 
     /**
-     * Genuine pixel-level Unsharp Mask sharpening:
-     *   output = orig + amount * (orig - localBlur)
-     * Gives real crispness to eyes, eyebrows, hair, and clothing without hazy contrast stacking.
+     * Selective HSL Outdoor Enhancer (modeled after DSLR Sky-Blue & Fresh-Green portraits):
+     * - Sky Blues (188°..252°): rich clean azure saturation & crisp brightness
+     * - Foliage Greens (68°..165°): vibrant fresh emerald/lime green pop
+     * - Warm Yellows (44°..68°): slight crisp accent lift
+     * - Skin Hues (8°..44°): strictly PROTECTED so faces never turn red or orange
+     * - Gentle shadow depth so black jackets look rich & whites stay bright clean
+     */
+    private fun applySelectiveOutdoorHsl(
+        src: Bitmap,
+        skyBoost: Float,
+        greenBoost: Float,
+        blackDepth: Float,
+    ): Bitmap {
+        val w = src.width
+        val h = src.height
+        val count = w * h
+        val pix = IntArray(count)
+        src.getPixels(pix, 0, w, 0, 0, w, h)
+        val hsv = FloatArray(3)
+
+        for (i in 0 until count) {
+            val c = pix[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+
+            Color.RGBToHSV(r, g, b, hsv)
+            val hue = hsv[0]
+            var sat = hsv[1]
+            var value = hsv[2]
+
+            when {
+                // Blue Sky & River Water (185°..255°): vibrant clean azure sky pop
+                hue in 185f..255f && sat > 0.08f && value > 0.22f -> {
+                    val weight = skyBoost * (1f - kotlin.math.abs(hue - 218f) / 45f).coerceIn(0.2f, 1f)
+                    sat = (sat + 0.22f * weight).coerceIn(0f, 0.94f)
+                    value = (value * (1f - 0.05f * weight)).coerceIn(0f, 1f)
+                }
+                // Lush Fresh Greens (68°..165°): crisp emerald/lime foliage pop
+                hue in 68f..165f && sat > 0.09f && value > 0.14f -> {
+                    val weight = greenBoost * (1f - kotlin.math.abs(hue - 108f) / 60f).coerceIn(0.25f, 1f)
+                    sat = (sat + 0.24f * weight).coerceIn(0f, 0.92f)
+                    value = (value + 0.03f * weight).coerceIn(0f, 1f)
+                }
+                // Yellow accent details (44°..68°): crisp sunny pop without affecting skin
+                hue in 44f..68f && sat > 0.28f -> {
+                    sat = (sat + 0.10f * greenBoost).coerceIn(0f, 0.95f)
+                    value = (value + 0.02f * greenBoost).coerceIn(0f, 1f)
+                }
+                // Skin tones (8°..44°): keep completely clean & reduce excess redness slightly
+                hue in 8f..44f && sat > 0.18f -> {
+                    sat = (sat * 0.96f).coerceIn(0f, 0.85f)
+                }
+            }
+
+            // Gentle S-curve depth (rich blacks on dark jackets, clean crisp highlights on white scarves)
+            if (blackDepth > 0.01f) {
+                val pivot = value - 0.45f
+                value = (value + pivot * blackDepth * 0.22f).coerceIn(0f, 1f)
+            }
+
+            hsv[1] = sat
+            hsv[2] = value
+            pix[i] = Color.HSVToColor(0xFF, hsv)
+        }
+
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pix, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    /**
+     * Genuine pixel-level Unsharp Mask sharpening (ALWAYS returns a MUTABLE Bitmap!).
      */
     private fun applyUnsharpMask(src: Bitmap, amount: Float): Bitmap {
-        val safeAmount = amount.coerceIn(0f, 1.4f)
-        if (safeAmount < 0.04f) return src
+        val safeAmount = amount.coerceIn(0f, 1.35f)
+        if (safeAmount < 0.04f) return ensureMutable(src)
         val w = src.width
         val h = src.height
         val count = w * h
 
-        // Build lightweight local blur at 1/2 scale for fast, smooth halos
         val bw = (w / 2).coerceAtLeast(16)
         val bh = (h / 2).coerceAtLeast(16)
         val half = Bitmap.createScaledBitmap(src, bw, bh, true)
@@ -295,9 +394,8 @@ object MediaEditEngine {
             val dG = oG - bG
             val dB = oB - bB
 
-            // Threshold noise so flat skin stays smooth while real edges pop crisply
             val edge = kotlin.math.abs(dR) + kotlin.math.abs(dG) + kotlin.math.abs(dB)
-            if (edge > 12) {
+            if (edge > 11) {
                 val nR = (oR + dR * safeAmount).roundToInt().coerceIn(0, 255)
                 val nG = (oG + dG * safeAmount).roundToInt().coerceIn(0, 255)
                 val nB = (oB + dB * safeAmount).roundToInt().coerceIn(0, 255)
@@ -306,18 +404,19 @@ object MediaEditEngine {
                 outPix[i] = o
             }
         }
-        return Bitmap.createBitmap(outPix, w, h, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(outPix, 0, w, 0, 0, w, h)
+        return out
     }
 
     private fun buildColorMatrix(recipe: PhotoEditRecipe): ColorMatrix {
-        val sat = ColorMatrix().apply { setSaturation(recipe.saturation.coerceIn(0.75f, 1.38f)) }
-        val c = recipe.contrast.coerceIn(0.90f, 1.32f)
-        val b = recipe.brightness.coerceIn(-0.22f, 0.25f) * 255f
-        // Gentle white-balance shift (less aggressive than before to prevent red/orange skin)
-        val wShift = recipe.warmth.coerceIn(-0.20f, 0.20f)
-        val warmR = wShift * 18f
+        val sat = ColorMatrix().apply { setSaturation(recipe.saturation.coerceIn(0.80f, 1.28f)) }
+        val c = recipe.contrast.coerceIn(0.92f, 1.28f)
+        val b = recipe.brightness.coerceIn(-0.18f, 0.20f) * 255f
+        val wShift = recipe.warmth.coerceIn(-0.16f, 0.16f)
+        val warmR = wShift * 14f
         val warmG = wShift * 2f
-        val warmB = -wShift * 22f
+        val warmB = -wShift * 18f
         val translate = 128f * (1f - c) + b
         val adjust = ColorMatrix(
             floatArrayOf(
@@ -462,40 +561,40 @@ object MediaEditEngine {
             }
         }
 
+    /**
+     * Verified Media3 1.11.2 effect chain (exact 1:1 parity between ExoPlayer preview & MP4 export):
+     * - HslAdjustment: saturation (-100..100, 0 = neutral), lightness (-100..100, 0 = neutral)
+     * - Contrast: (-1..1, 0 = neutral)
+     * - RgbAdjustment: clean channel scaling (1.0 = neutral) for crisp Sky & Green without red wash!
+     */
     @OptIn(UnstableApi::class)
-    fun buildVideoColorEffect(
+    fun buildVideoColorEffects(
         brightness: Float,
         contrast: Float,
         saturation: Float,
         warmth: Float,
         fade: Float,
-    ): Effect = RgbMatrix { _, _ ->
-        val c = contrast.coerceIn(0.8f, 1.5f)
-        val b = brightness.coerceIn(-0.4f, 0.4f)
-        val s = saturation.coerceIn(0.5f, 1.8f)
-        val w = warmth.coerceIn(-0.4f, 0.4f)
-        val f = fade.coerceIn(0f, 0.3f)
+    ): List<Effect> {
+        val satDelta = ((saturation - 1f) * 55f).coerceIn(-35f, 45f)
+        val lightDelta = (brightness * 28f + fade * 4f).coerceIn(-18f, 18f)
+        val contrastDelta = ((contrast - 1f) * 0.55f).coerceIn(-0.22f, 0.30f)
 
-        val lumR = 0.2126f
-        val lumG = 0.7152f
-        val lumB = 0.0722f
+        val w = warmth.coerceIn(-0.25f, 0.25f)
+        val rScale = (1f + w * 0.16f).coerceIn(0.88f, 1.10f)
+        val gScale = (1f + (if (w < 0f) 0.04f else 0.02f)).coerceIn(0.92f, 1.08f)
+        val bScale = (1f - w * 0.22f).coerceIn(0.90f, 1.14f)
 
-        val sr = (1f - s) * lumR
-        val sg = (1f - s) * lumG
-        val sb = (1f - s) * lumB
-
-        val rGain = c * (1f + w * 0.24f)
-        val gGain = c * (1f + w * 0.04f)
-        val bGain = c * (1f - w * 0.24f)
-
-        val offset = 0.5f * (1f - c) + b + f * 0.25f
-
-        // Column-major 4x4 matrix expected by OpenGL / Media3 RgbMatrix
-        floatArrayOf(
-            (sr + s) * rGain, sg * gGain, sb * bGain, 0f,
-            sr * rGain, (sg + s) * gGain, sb * bGain, 0f,
-            sr * rGain, sg * gGain, (sb + s) * bGain, 0f,
-            offset + w * 0.05f, offset, offset - w * 0.05f, 1f,
+        return listOf(
+            HslAdjustment.Builder()
+                .adjustSaturation(satDelta)
+                .adjustLightness(lightDelta)
+                .build(),
+            Contrast(contrastDelta),
+            RgbAdjustment.Builder()
+                .setRedScale(rScale)
+                .setGreenScale(gScale)
+                .setBlueScale(bScale)
+                .build(),
         )
     }
 
@@ -519,16 +618,23 @@ object MediaEditEngine {
                     .setClippingConfiguration(clipConfig)
                     .build()
 
-                val videoEffect = buildVideoColorEffect(
+                val videoEffects = buildVideoColorEffects(
                     brightness = plan.brightness,
                     contrast = plan.contrast,
                     saturation = plan.saturation,
                     warmth = plan.warmth,
                     fade = plan.fade,
-                )
+                ).toMutableList()
+
+                val audioProcessors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+                val targetSpeed = plan.suggestedGlobalSpeed.coerceIn(0.5f, 1.5f)
+                if (kotlin.math.abs(targetSpeed - 1f) > 0.02f) {
+                    videoEffects.add(SpeedChangeEffect(targetSpeed))
+                    audioProcessors.add(SonicAudioProcessor().apply { setSpeed(targetSpeed) })
+                }
 
                 val editedItem = EditedMediaItem.Builder(mediaItem)
-                    .setEffects(Effects(emptyList(), listOf(videoEffect)))
+                    .setEffects(Effects(audioProcessors, videoEffects))
                     .build()
 
                 val composition = Composition.Builder(

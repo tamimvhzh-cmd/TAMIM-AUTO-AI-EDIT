@@ -70,79 +70,79 @@ data class VideoPreset(
 
 object EditPresets {
     val photoPresets: List<PhotoPreset> = listOf(
+        PhotoPreset("sky_green", "Sky & Green") { base ->
+            base.copy(
+                styleName = "DSLR Sky & Green",
+                brightness = base.brightness.coerceIn(-0.04f, 0.12f),
+                contrast = max(base.contrast, 1.14f).coerceAtMost(1.22f),
+                saturation = base.saturation.coerceIn(1.02f, 1.12f),
+                warmth = -0.05f,
+                faceLift = base.faceLift.coerceIn(0.08f, 0.22f),
+                backgroundBlur = max(base.backgroundBlur, 0.78f),
+                sharpness = max(base.sharpness, 0.72f),
+                vignette = 0.08f,
+            )
+        },
         PhotoPreset("clean_hd", "Clean HD") { base ->
             base.copy(
                 styleName = "Natural Clean HD",
-                brightness = base.brightness.coerceIn(-0.08f, 0.14f),
-                contrast = max(base.contrast, 1.08f).coerceAtMost(1.18f),
-                saturation = base.saturation.coerceIn(0.98f, 1.10f),
-                warmth = base.warmth.coerceIn(-0.08f, 0.02f),
-                faceLift = base.faceLift.coerceIn(0.06f, 0.24f),
-                backgroundBlur = base.backgroundBlur.coerceAtLeast(0.58f),
-                sharpness = max(base.sharpness, 0.62f),
-                vignette = 0.08f,
+                brightness = base.brightness.coerceIn(-0.06f, 0.14f),
+                contrast = max(base.contrast, 1.08f).coerceAtMost(1.16f),
+                saturation = base.saturation.coerceIn(0.98f, 1.08f),
+                warmth = base.warmth.coerceIn(-0.06f, 0.02f),
+                faceLift = base.faceLift.coerceIn(0.06f, 0.20f),
+                backgroundBlur = base.backgroundBlur.coerceAtLeast(0.60f),
+                sharpness = max(base.sharpness, 0.65f),
+                vignette = 0.06f,
             )
         },
         PhotoPreset("portrait_glow", "Portrait Glow") { base ->
             base.copy(
                 styleName = "Soft Portrait Glow",
-                brightness = (base.brightness + 0.05f).coerceIn(0.0f, 0.20f),
+                brightness = (base.brightness + 0.05f).coerceIn(0.0f, 0.18f),
                 contrast = 1.10f,
                 saturation = 1.06f,
                 warmth = 0.00f,
-                faceLift = max(base.faceLift, 0.36f).coerceAtMost(0.45f),
-                backgroundBlur = max(base.backgroundBlur, 0.72f),
-                sharpness = 0.56f,
-                vignette = 0.12f,
+                faceLift = max(base.faceLift, 0.34f).coerceAtMost(0.42f),
+                backgroundBlur = max(base.backgroundBlur, 0.80f),
+                sharpness = 0.60f,
+                vignette = 0.10f,
             )
         },
         PhotoPreset("vibrant_cinema", "Vibrant Cinema") { base ->
             base.copy(
                 styleName = "Vibrant Cinema HD",
                 brightness = 0.02f,
-                contrast = 1.20f,
-                saturation = 1.22f,
-                warmth = 0.04f,
+                contrast = 1.22f,
+                saturation = 1.18f,
+                warmth = -0.02f,
                 faceLift = 0.14f,
-                backgroundBlur = max(base.backgroundBlur, 0.68f),
-                sharpness = 0.66f,
-                vignette = 0.24f,
+                backgroundBlur = max(base.backgroundBlur, 0.74f),
+                sharpness = 0.70f,
+                vignette = 0.20f,
             )
         },
         PhotoPreset("moody_cinema", "Moody") { base ->
             base.copy(
                 styleName = "Moody Dark Film",
                 brightness = -0.04f,
-                contrast = 1.26f,
-                saturation = 0.90f,
+                contrast = 1.24f,
+                saturation = 0.92f,
                 warmth = -0.06f,
                 faceLift = 0.12f,
-                backgroundBlur = max(base.backgroundBlur, 0.72f),
-                sharpness = 0.58f,
-                vignette = 0.36f,
-            )
-        },
-        PhotoPreset("royal_gold", "Royal Gold") { base ->
-            base.copy(
-                styleName = "Emerald Gold Grade",
-                brightness = 0.02f,
-                contrast = 1.18f,
-                saturation = 1.14f,
-                warmth = 0.09f,
-                faceLift = 0.16f,
-                backgroundBlur = max(base.backgroundBlur, 0.66f),
-                sharpness = 0.60f,
-                vignette = 0.26f,
+                backgroundBlur = max(base.backgroundBlur, 0.76f),
+                sharpness = 0.62f,
+                vignette = 0.32f,
             )
         },
     )
 
     val videoPresets: List<VideoPreset> = listOf(
-        VideoPreset("auto", "Auto", "Royal Auto Cinema", 0.04f, 1.15f, 1.14f, 0.08f, 0.04f),
-        VideoPreset("golden", "Golden", "Golden Hour Film", 0.06f, 1.18f, 1.20f, 0.22f, 0.05f),
-        VideoPreset("emerald", "Emerald", "Emerald Gold LUT", 0.02f, 1.24f, 1.16f, 0.04f, 0.08f),
-        VideoPreset("moody", "Moody", "Moody Dark Cinema", -0.06f, 1.32f, 0.92f, -0.10f, 0.12f),
-        VideoPreset("vivid", "Crisp HD", "Crisp Vivid Reel", 0.07f, 1.22f, 1.32f, 0.06f, 0.02f),
+        VideoPreset("sky_green", "Sky & Green", "DSLR Sky & Green", 0.04f, 1.24f, 1.22f, -0.10f, 0.02f),
+        VideoPreset("clean_hd", "Clean HD", "Natural Clean Cinema", 0.04f, 1.14f, 1.10f, -0.02f, 0.00f),
+        VideoPreset("vibrant", "Vibrant", "Vibrant Crisp Reel", 0.05f, 1.28f, 1.32f, -0.04f, 0.02f),
+        VideoPreset("golden", "Golden", "Golden Hour Film", 0.04f, 1.22f, 1.20f, 0.14f, 0.03f),
+        VideoPreset("moody", "Moody", "Moody Dark Cinema", -0.05f, 1.32f, 0.90f, -0.12f, 0.06f),
     )
 }
 
@@ -295,54 +295,49 @@ class AiAnalysisEngine {
             else -> 1.03f
         }.coerceIn(0.88f, 1.24f)
 
-        // Neutralize excessive red/yellow cast automatically!
+        // Neutralize red/yellow cast & tune crisp DSLR Sky & Green balance
         val warmth = when {
-            stats.colorTemp > 0.11f -> -0.09f
-            stats.colorTemp > 0.05f -> -0.05f
-            stats.colorTemp < -0.08f -> 0.07f
-            stats.colorTemp < -0.03f -> 0.03f
-            else -> -0.01f
-        }.coerceIn(-0.15f, 0.12f)
+            stats.colorTemp > 0.10f -> -0.10f
+            stats.colorTemp > 0.03f -> -0.06f
+            stats.colorTemp < -0.10f -> 0.04f
+            else -> -0.04f
+        }.coerceIn(-0.14f, 0.08f)
 
-        // Subtle neutral portrait lift (no warm orange wash)
+        // Subtle neutral portrait lift (no orange/red wash)
         val faceLift = when {
-            isPortrait && stats.centerLum < 0.34f -> 0.28f
-            isPortrait && stats.centerLum < 0.52f -> 0.18f
+            isPortrait && stats.centerLum < 0.34f -> 0.24f
+            isPortrait && stats.centerLum < 0.52f -> 0.16f
             isPortrait -> 0.10f
-            stats.centerLum < 0.38f -> 0.14f
-            else -> 0.06f
-        }.coerceIn(0.0f, 0.45f)
+            stats.centerLum < 0.38f -> 0.12f
+            else -> 0.04f
+        }.coerceIn(0.0f, 0.38f)
 
-        // Real full-background DSLR bokeh when ML Kit person cutout succeeded
+        // Deep smooth DSLR background bokeh when ML Kit person cutout succeeded
         val backgroundBlur = when {
-            hasPersonCutout && stats.outerEdgeEnergy > 0.06f -> 0.72f
-            hasPersonCutout -> 0.62f
-            else -> 0.0f // Never apply fake circular blur on face/non-portrait photos
+            hasPersonCutout && stats.outerEdgeEnergy > 0.05f -> 0.80f
+            hasPersonCutout -> 0.72f
+            else -> 0.0f
         }.coerceIn(0.0f, 1.0f)
 
-        val sharpness = (if (stats.stdLum < 0.22f) 0.68f else 0.58f).coerceIn(0.0f, 1.0f)
-        val vignette = if (hasPersonCutout) 0.10f else 0.08f
-        val styleName = if (hasPersonCutout) "Natural Clean HD" else "Crisp Clear HD"
+        val sharpness = (if (stats.stdLum < 0.24f) 0.76f else 0.68f).coerceIn(0.0f, 1.0f)
+        val vignette = if (hasPersonCutout) 0.08f else 0.06f
+        val styleName = if (hasPersonCutout) "DSLR Sky & Green" else "Sky & Green Crisp HD"
 
         val steps = buildList {
             if (hasPersonCutout) {
-                add("AI Person Cutout — মানুষ একদম ক্লিয়ার রেখে পুরো ব্যাকগ্রাউন্ড স্মুথ ব্লার (${(backgroundBlur * 100).toInt()}%)")
+                add("ML Kit Person Cutout — মানুষ শার্প রেখে পুরো ব্যাকগ্রাউন্ড ডিপ ব্লার (${(backgroundBlur * 100).toInt()}%)")
             } else {
                 add("Full-Frame Crisp HD — সম্পূর্ণ ছবি পরিষ্কার ও শার্প রাখা হয়েছে")
             }
-            add("Unsharp Mask Clarity (${(sharpness * 100).toInt()}%) — চোখ, চুল ও ডিটেইল শার্প করা হয়েছে")
-            if (warmth < -0.03f) {
-                add("Red/Yellow Cast Fix — অতিরিক্ত লালচে ভাব কমিয়ে ন্যাচারাল টোন রাখা হয়েছে")
-            } else {
-                add("Auto White Balance — প্রাকৃতিক স্কিন টোন সংরক্ষিত")
-            }
-            add("Clean Exposure (${"%+.0f".format(brightness * 100)}%) & Contrast ${"%.2f".format(contrast)}x")
+            add("Selective Sky & Green — নীল আকাশ ও সবুজ প্রকৃতি উজ্জ্বল (স্কিন টোন সুরক্ষিত)")
+            add("Unsharp Mask HD Clarity (${(sharpness * 100).toInt()}%) — চোখ, চুল ও কাপড় শার্প করা হয়েছে")
+            add("Clean Blacks & Contrast ${"%.2f".format(contrast)}x (লালচে ভাব মুক্ত)")
         }
 
         val summaryBn = if (hasPersonCutout) {
-            "অফলাইন ML Kit দিয়ে মানুষের মুখ, চুল ও শরীর নিখুঁতভাবে আলাদা করে শুধু পুরো ব্যাকগ্রাউন্ড ব্লার (${(backgroundBlur * 100).toInt()}%) এবং লালচে ভাব ছাড়াই ক্লিন HD শার্পনেস যুক্ত করা হয়েছে।"
+            "আপনার রেফারেন্স স্টাইলে DSLR Sky & Green এডিট সম্পন্ন! মানুষ একদম ক্লিয়ার রেখে পুরো ব্যাকগ্রাউন্ড ডিপ ব্লার, নীল আকাশ ও সবুজ প্রকৃতি পপ এবং লালচে ভাব ছাড়াই শার্প HD লুক দেওয়া হয়েছে।"
         } else {
-            "ছবিটি বিশ্লেষণ করে লালচে ভাব ছাড়াই ন্যাচারাল আলো, কনট্রাস্ট ও HD শার্পনেস যুক্ত করা হয়েছে। নিচ থেকে Clean HD, Portrait Glow অথবা Vibrant Cinema বেছে নিন।"
+            "লালচে ভাব ছাড়াই নীল আকাশ, ফ্রেশ সবুজ প্রকৃতি, ডিপ কনট্রাস্ট ও শার্প HD লুক প্রয়োগ করা হয়েছে।"
         }
 
         PhotoEditRecipe(
@@ -392,30 +387,29 @@ class AiAnalysisEngine {
         }
 
         val brightness = when {
-            avgLum < 0.32f -> 0.16f
-            avgLum < 0.45f -> 0.08f
-            avgLum > 0.72f -> -0.07f
+            avgLum < 0.30f -> 0.14f
+            avgLum < 0.44f -> 0.07f
+            avgLum > 0.72f -> -0.06f
             else -> 0.03f
-        }.coerceIn(-0.30f, 0.35f)
+        }.coerceIn(-0.18f, 0.20f)
 
-        val contrast = (if (avgStd < 0.18f) 1.24f else 1.15f).coerceIn(0.90f, 1.45f)
-        val saturation = (if (avgSat < 0.24f) 1.24f else 1.14f).coerceIn(0.75f, 1.50f)
-        val warmth = (if (avgTemp < -0.03f) 0.14f else 0.07f).coerceIn(-0.30f, 0.40f)
-        val fade = 0.05f
+        val contrast = (if (avgStd < 0.19f) 1.28f else 1.22f).coerceIn(1.05f, 1.38f)
+        val saturation = (if (avgSat < 0.26f) 1.28f else 1.20f).coerceIn(1.00f, 1.40f)
+        val warmth = (if (avgTemp > 0.04f) -0.11f else -0.06f).coerceIn(-0.18f, 0.10f)
+        val fade = 0.02f
 
-        // Gentle smart trim for longer clips to skip dark intro/outro frames
-        val trimStartMs = if (safeDuration >= 15_000L && statsList.first().meanLum < 0.14f) {
+        // Smart intro/outro trim for dark/blank leading/trailing frames
+        val trimStartMs = if (safeDuration >= 8_000L && statsList.first().meanLum < 0.18f) {
             (safeDuration * 0.06f).toLong().coerceAtMost(2_500L)
         } else {
             0L
         }
-        val trimEndMs = if (safeDuration >= 15_000L && statsList.last().meanLum < 0.14f) {
+        val trimEndMs = if (safeDuration >= 8_000L && statsList.last().meanLum < 0.18f) {
             (safeDuration - (safeDuration * 0.05f).toLong().coerceAtMost(2_500L)).coerceAtLeast(trimStartMs + 2_000L)
         } else {
             safeDuration
         }
 
-        // Select top 1-3 highest-motion dramatic moments for Slow-Mo cues
         val segmentCount = motionScores.size.coerceAtLeast(1)
         val topIndices = motionScores.withIndex()
             .sortedByDescending { it.value }
@@ -427,33 +421,30 @@ class AiAnalysisEngine {
             val segStart = (safeDuration * idx / segmentCount.toLong()).coerceIn(0L, safeDuration - 1000L)
             val segLen = (safeDuration / (segmentCount.toLong() * 2L)).coerceIn(1_500L, 6_000L)
             val segEnd = (segStart + segLen).coerceAtMost(safeDuration)
-            val speed = if (safeDuration <= 20_000L) 0.5f else 0.65f
+            val speed = if (safeDuration <= 20_000L) 0.5f else 0.75f
             SlowMoSegment(
                 startMs = segStart,
                 endMs = segEnd,
                 speed = speed,
-                reasonBn = "উচ্চ মোশন ও সিনেমাটিক অ্যাকশন মোমেন্ট (${speed}x স্লো-মো রিকমেন্ডেড)",
+                reasonBn = "উচ্চ মোশন সিনেমাটিক মোমেন্ট (${speed}x স্লো-মো রিকমেন্ডেড)",
             )
         }
 
-        val suggestedGlobalSpeed = if (safeDuration in 1..15_000L) 0.75f else 1.0f
-        val styleName = when {
-            avgLum < 0.35f -> "Low-Light Emerald Cinema"
-            avgSat < 0.24f -> "Golden Vivid Reel"
-            else -> "Royal Gold Cinema LUT"
-        }
+        // High-contrast DSLR Sky & Green Cinema default with true slow-mo speed baked into export
+        val suggestedGlobalSpeed = if (safeDuration in 1..18_000L) 0.75f else 1.0f
+        val styleName = "DSLR Sky & Green"
 
         val backgroundAdviceBn = if (avgEdge > 0.09f) {
-            "ব্যাকগ্রাউন্ডে বেশি ডিটেইল/মোশন আছে — ডিপ কনট্রাস্ট ও হালকা ফিল্ম ফেড সাবজেক্টকে আলাদা করে তুলে ধরবে।"
+            "হাই-কনট্রাস্ট ও ক্লিন Sky & Green কালার গ্রেড ব্যাকগ্রাউন্ডের রঙ পপ করে সাবজেক্টকে আলাদা তুলে ধরছে।"
         } else {
-            "ব্যাকগ্রাউন্ড পরিষ্কার — ওয়ার্ম গোল্ড কালার গ্রেড ভিডিওটিকে প্রিমিয়াম সিনেমাটিক লুক দেবে।"
+            "ফ্রেশ নীল-সবুজ টোন ও শার্প কনট্রাস্ট ভিডিওটিকে একদম DSLR রিল লুক দেবে।"
         }
 
         val cutNotes = listOf(
-            " Smart Resolution: ${width}x${height} H.264 MP4 এক্সপোর্ট",
-            "Auto Color Grade: Brightness ${"%+.2f".format(brightness)}, Contrast ${"%.2f".format(contrast)}x",
-            "${slowMoSegments.size}টি Slow-Mo হাইলাইট কিউ চিহ্নিত হয়েছে",
-            if (trimStartMs > 0L || trimEndMs < safeDuration) "অপ্রয়োজনীয় ডার্ক ইন্ট্রো/আউট্রো ট্রিম করা হয়েছে" else "পুরো ভিডিও ক্লিপের সেরা ফ্রেম সংরক্ষিত",
+            "Output: ${width}x${height} H.264 MP4 (প্রিভিউ ও এক্সপোর্ট ১:১ একই কালার)",
+            "Speed: ${"%.2f".format(suggestedGlobalSpeed)}x (এক্সপোর্টে আসল স্লো-মো সেভ হবে)",
+            "Cinema Grade: Contrast ${"%.2f".format(contrast)}x • Clean Sky & Green",
+            if (trimStartMs > 0L || trimEndMs < safeDuration) "অটো-ট্রিম: শুরুর/শেষের ডার্ক অংশ কাটা হয়েছে" else "পুরো ক্লিপের সেরা অংশ সংরক্ষিত",
         )
 
         VideoEditPlan(
@@ -468,8 +459,8 @@ class AiAnalysisEngine {
             suggestedGlobalSpeed = suggestedGlobalSpeed,
             slowMoSegments = slowMoSegments,
             backgroundAdviceBn = backgroundAdviceBn,
-            summaryBn = "অফলাইন স্মার্ট বিশ্লেষণ সম্পন্ন! (${styleName}) — সিনেমাটিক কালার গ্রেড, কাট টাইমিং ও স্লো-মো সাজেশন তৈরি হয়েছে।",
-            summaryEn = "Offline frame analysis generated trim range, slow-mo cues, and cinema color grade.",
+            summaryBn = "ভেরিফায়েড DSLR Sky & Green হাই-কনট্রাস্ট সিনেমা গ্রেড, অটো-ট্রিম ও আসল স্লো-মো (${"%.2f".format(suggestedGlobalSpeed)}x) প্রস্তুত!",
+            summaryEn = "Verified Media3 HSL + Contrast + Sky & Green grade with trim and baked slow-mo speed.",
             cutNotes = cutNotes,
         )
     }

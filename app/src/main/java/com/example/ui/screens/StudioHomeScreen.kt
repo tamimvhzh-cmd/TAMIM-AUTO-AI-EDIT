@@ -47,7 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppPublicConfig
 import com.example.data.formatRemainingDuration
@@ -98,18 +100,26 @@ fun StudioHomeScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TamimBrandLogo(size = 36.dp, showGlowRing = false)
-                        Spacer(modifier = Modifier.width(10.dp))
+                        TamimBrandLogo(size = 34.dp, showGlowRing = false)
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
                                 text = "TAMIM AUTO EDIT AI",
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall.copy(
                                     color = GoldBright,
                                     fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                    letterSpacing = 0.3.sp,
                                 ),
                             )
                             Text(
                                 text = "$validityText • Offline AI",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = EmeraldBright,
                                 ),

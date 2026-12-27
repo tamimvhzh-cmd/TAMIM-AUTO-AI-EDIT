@@ -610,14 +610,14 @@ private fun GradedVideoPlayerPreview(
         }
         player.setMediaItem(mediaItem)
         if (plan != null) {
-            val effect = MediaEditEngine.buildVideoColorEffect(
+            val effects = MediaEditEngine.buildVideoColorEffects(
                 brightness = plan.brightness,
                 contrast = plan.contrast,
                 saturation = plan.saturation,
                 warmth = plan.warmth,
                 fade = plan.fade,
             )
-            player.setVideoEffects(listOf(effect))
+            player.setVideoEffects(effects)
             player.setPlaybackSpeed(plan.suggestedGlobalSpeed.coerceIn(0.5f, 1.5f))
         } else {
             player.setVideoEffects(emptyList())
