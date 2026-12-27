@@ -367,7 +367,7 @@ fun PhotoEditorScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (state.savedUri != null) "Saved!" else "Save HD Photo",
+                                text = if (state.savedUri != null) "Downloaded!" else "Download (API)",
                                 maxLines = 1,
                                 softWrap = false,
                             )

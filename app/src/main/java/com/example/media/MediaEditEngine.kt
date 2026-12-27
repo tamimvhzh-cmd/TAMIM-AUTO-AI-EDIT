@@ -39,6 +39,8 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.example.ai.PhotoEditRecipe
 import com.example.ai.VideoEditPlan
+import com.example.data.MediaKind
+import com.example.data.PendingMediaPayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -46,6 +48,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.max
@@ -647,6 +650,133 @@ object MediaEditEngine {
         return out
     }
 
+    suspend fun saveBitmapToCache(
+        context: Context,
+        bitmap: Bitmap,
+        prefix: String = "TAMIM_AI",
+    ): Result<PendingMediaPayload> = withContext(Dispatchers.IO) {
+        try {
+            val exportDir = File(context.cacheDir, "api_exports").apply { mkdirs() }
+            val filename = "${prefix}_${System.currentTimeMillis()}.jpg"
+            val outFile = File(exportDir, filename)
+            FileOutputStream(outFile).use { out ->
+                val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                if (!ok) throw IllegalStateException("ছবি JPEG ফাইল তৈরি করা যায়নি।")
+            }
+            Result.success(
+                PendingMediaPayload(
+                    cacheFile = outFile,
+                    displayName = filename,
+                    mimeType = "image/jpeg",
+                    sizeBytes = outFile.length(),
+                    kind = MediaKind.PHOTO,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun copyFileToGallery(
+        context: Context,
+        sourceFile: File,
+        displayName: String,
+        mimeType: String,
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        try {
+            val safeName = sanitizeDownloadFileName(displayName, mimeType)
+            val safeMime = mimeType.ifBlank { "application/octet-stream" }.lowercase()
+            val resolver = context.contentResolver
+            val (collection, relativePath) = when {
+                safeMime.startsWith("image/") -> {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_PICTURES}/TamimAutoEditAI"
+                }
+                safeMime.startsWith("video/") -> {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_MOVIES}/TamimAutoEditAI"
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_DOWNLOADS}/TamimAutoEditAI"
+                }
+                else -> {
+                    // API 24–28 fallback without broad storage permissions: keep in app-specific external downloads
+                    val fallbackDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "TamimAutoEditAI")
+                        .apply { mkdirs() }
+                    val target = File(fallbackDir, safeName)
+                    FileInputStream(sourceFile).use { inp ->
+                        FileOutputStream(target).use { out -> inp.copyTo(out) }
+                    }
+                    return@withContext Result.success(Uri.fromFile(target))
+                }
+            }
+
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, safeMime)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+            }
+
+            val uri = resolver.insert(collection, values)
+                ?: throw IllegalStateException("গ্যালারিতে ফাইল তৈরি করা যায়নি।")
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(sourceFile).use { inp -> inp.copyTo(out) }
+            } ?: throw IllegalStateException("ফাইল সেভ করতে ব্যর্থ।")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            Result.success(uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveBytesToGallery(
+        context: Context,
+        bytes: ByteArray,
+        displayName: String,
+        mimeType: String,
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        val tempDir = File(context.cacheDir, "api_exports").apply { mkdirs() }
+        val tempFile = File(tempDir, "dl_${System.currentTimeMillis()}_${sanitizeDownloadFileName(displayName, mimeType)}")
+        try {
+            FileOutputStream(tempFile).use { it.write(bytes) }
+            copyFileToGallery(context, tempFile, displayName, mimeType)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    fun sanitizeDownloadFileName(rawName: String, mimeType: String): String {
+        val cleaned = rawName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.', '_', ' ')
+            .take(80)
+        val ext = when {
+            cleaned.contains('.') -> ""
+            mimeType.startsWith("image/png", true) -> ".png"
+            mimeType.startsWith("image/webp", true) -> ".webp"
+            mimeType.startsWith("image/", true) -> ".jpg"
+            mimeType.startsWith("video/", true) -> ".mp4"
+            else -> ".bin"
+        }
+        val base = cleaned.ifBlank { "TAMIM_AI_${System.currentTimeMillis()}" }
+        return "$base$ext"
+    }
+
     suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap, prefix: String = "TAMIM_AI"): Result<Uri> =
         withContext(Dispatchers.IO) {
             try {
@@ -755,13 +885,15 @@ object MediaEditEngine {
     }
 
     @OptIn(UnstableApi::class)
-    suspend fun exportEditedVideoToGallery(
+    suspend fun exportEditedVideoToCache(
         context: Context,
         inputUri: Uri,
         plan: VideoEditPlan,
         onProgress: (Float) -> Unit,
-    ): Result<Uri> {
-        val outputFile = File(context.cacheDir, "tamim_export_${System.currentTimeMillis()}.mp4")
+    ): Result<PendingMediaPayload> {
+        val exportDir = File(context.cacheDir, "api_exports").apply { mkdirs() }
+        val filename = "TAMIM_CINEMA_${System.currentTimeMillis()}.mp4"
+        val outputFile = File(exportDir, filename)
         return try {
             withContext(Dispatchers.Main) {
                 val clipConfig = MediaItem.ClippingConfiguration.Builder()
@@ -801,7 +933,7 @@ object MediaEditEngine {
                 val progressHolder = ProgressHolder()
                 lateinit var transformer: Transformer
 
-                val exportResult = suspendCancellableCoroutine<ExportResult> { cont ->
+                suspendCancellableCoroutine<ExportResult> { cont ->
                     transformer = Transformer.Builder(context)
                         .setVideoMimeType(MimeTypes.VIDEO_H264)
                         .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -831,7 +963,6 @@ object MediaEditEngine {
                         transformer.cancel()
                     }
 
-                    // Poll progress cleanly on main looper
                     val handler = android.os.Handler(android.os.Looper.getMainLooper())
                     val ticker = object : Runnable {
                         override fun run() {
@@ -846,42 +977,44 @@ object MediaEditEngine {
                     handler.postDelayed(ticker, 200L)
                 }
 
-                // Move exported MP4 into MediaStore gallery
-                val galleryUri = withContext(Dispatchers.IO) {
-                    val filename = "TAMIM_CINEMA_${System.currentTimeMillis()}.mp4"
-                    val values = ContentValues().apply {
-                        put(MediaStore.Video.Media.DISPLAY_NAME, filename)
-                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/TamimAutoEditAI")
-                            put(MediaStore.Video.Media.IS_PENDING, 1)
-                        }
-                    }
-                    val resolver = context.contentResolver
-                    val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IllegalStateException("ভিডিও গ্যালারিতে তৈরি করা যায়নি।")
-                    resolver.openOutputStream(uri)?.use { out ->
-                        FileInputStream(outputFile).use { input ->
-                            input.copyTo(out)
-                        }
-                    } ?: throw IllegalStateException("ভিডিও সেভ করতে ব্যর্থ।")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        values.clear()
-                        values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                        resolver.update(uri, values, null, null)
-                    }
-                    uri
-                }
                 onProgress(1f)
                 delay(50)
-                Result.success(galleryUri)
+                Result.success(
+                    PendingMediaPayload(
+                        cacheFile = outputFile,
+                        displayName = filename,
+                        mimeType = "video/mp4",
+                        sizeBytes = outputFile.length(),
+                        kind = MediaKind.VIDEO,
+                    ),
+                )
             }
         } catch (e: CancellationException) {
+            outputFile.delete()
             throw e
         } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
             outputFile.delete()
+            Result.failure(e)
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    suspend fun exportEditedVideoToGallery(
+        context: Context,
+        inputUri: Uri,
+        plan: VideoEditPlan,
+        onProgress: (Float) -> Unit,
+    ): Result<Uri> {
+        val cached = exportEditedVideoToCache(context, inputUri, plan, onProgress)
+        return cached.fold(
+            onSuccess = { payload ->
+                try {
+                    copyFileToGallery(context, payload.cacheFile, payload.displayName, payload.mimeType)
+                } finally {
+                    payload.cacheFile.delete()
+                }
+            },
+            onFailure = { Result.failure(it) },
+        )
     }
 }

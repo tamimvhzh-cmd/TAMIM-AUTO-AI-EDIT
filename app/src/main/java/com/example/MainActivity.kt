@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.clearLastCrash
 import com.example.core.installCrashRecorder
 import com.example.core.readLastCrash
+import com.example.data.ApiDownloadConfigStore
 import com.example.data.LocalAccessRepository
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.screens.AccessGateScreen
@@ -102,11 +103,14 @@ private fun TamimOfflineAppRoot() {
     }
 
     val repository = remember(context) { LocalAccessRepository(context.applicationContext) }
+    val apiConfigStore = remember(context) { ApiDownloadConfigStore(context.applicationContext) }
+    val apiDownloadUrl by apiConfigStore.apiUrl.collectAsStateWithLifecycle()
+
     val sessionViewModel: SessionViewModel = viewModel(
         factory = viewModelFactory { initializer { SessionViewModel(repository) } },
     )
     val adminViewModel: AdminViewModel = viewModel(
-        factory = viewModelFactory { initializer { AdminViewModel(repository) } },
+        factory = viewModelFactory { initializer { AdminViewModel(repository, apiConfigStore) } },
     )
     val editorViewModel: EditorViewModel = viewModel(
         factory = viewModelFactory { initializer { EditorViewModel() } },
@@ -146,6 +150,7 @@ private fun TamimOfflineAppRoot() {
                     editorViewModel = editorViewModel,
                     expiresAtMillis = state.expiresAtMillis,
                     publicConfig = publicConfig,
+                    apiDownloadUrl = apiDownloadUrl,
                     adminPinError = adminPinError,
                     onSubmitAdminPin = { pin -> sessionViewModel.unlockAdminWithPin(pin) {} },
                     onClearAdminPinError = sessionViewModel::clearAdminPinError,

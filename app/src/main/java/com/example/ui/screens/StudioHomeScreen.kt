@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppPublicConfig
 import com.example.data.formatRemainingDuration
+import com.example.ui.components.ApiDownloadSheet
 import com.example.ui.components.TamimBrandLogo
 import com.example.ui.components.TelegramHelpSheet
 import com.example.ui.theme.CrimsonBright
@@ -73,6 +74,7 @@ fun StudioHomeScreen(
     editorViewModel: EditorViewModel,
     expiresAtMillis: Long?,
     publicConfig: AppPublicConfig,
+    apiDownloadUrl: String,
     adminPinError: String?,
     onSubmitAdminPin: (String) -> Unit,
     onClearAdminPinError: () -> Unit,
@@ -81,6 +83,8 @@ fun StudioHomeScreen(
     val context = LocalContext.current
     val photoState by editorViewModel.photoState.collectAsStateWithLifecycle()
     val videoState by editorViewModel.videoState.collectAsStateWithLifecycle()
+    val pendingApiMedia by editorViewModel.pendingApiMedia.collectAsStateWithLifecycle()
+    val isApiSheetOpen by editorViewModel.isApiSheetOpen.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showTelegramSheet by remember { mutableStateOf(false) }
     var showAdminPinDialog by remember { mutableStateOf(false) }
@@ -245,6 +249,14 @@ fun StudioHomeScreen(
         TelegramHelpSheet(
             config = publicConfig,
             onDismiss = { showTelegramSheet = false },
+        )
+    }
+
+    if (isApiSheetOpen) {
+        ApiDownloadSheet(
+            apiUrl = apiDownloadUrl,
+            payload = pendingApiMedia,
+            onDismiss = editorViewModel::dismissApiDownloadSheet,
         )
     }
 

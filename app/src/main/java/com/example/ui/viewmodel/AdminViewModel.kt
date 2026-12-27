@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ApiDownloadConfigStore
 import com.example.data.AppPublicConfig
 import com.example.data.IssuedKeyEntity
 import com.example.data.LocalAccessRepository
@@ -14,9 +15,11 @@ import kotlinx.coroutines.launch
 
 class AdminViewModel(
     private val repository: LocalAccessRepository,
+    private val apiConfigStore: ApiDownloadConfigStore,
 ) : ViewModel() {
 
     val thisDeviceCode: String = repository.deviceCode
+    val apiDownloadUrl: StateFlow<String> = apiConfigStore.apiUrl
 
     val issuedKeys: StateFlow<List<IssuedKeyEntity>> = repository.issuedKeys
         .stateIn(
@@ -96,6 +99,17 @@ class AdminViewModel(
                 .onSuccess { _feedbackMessage.value = "সাপোর্ট তথ্য সেভ হয়েছে!" }
                 .onFailure { err -> _feedbackMessage.value = err.message ?: "সেভ ব্যর্থ।" }
         }
+    }
+
+    fun saveApiDownloadUrl(rawUrl: String) {
+        apiConfigStore.saveApiUrl(rawUrl)
+            .onSuccess { _feedbackMessage.value = "API ডাউনলোড লিংক সেভ হয়েছে!" }
+            .onFailure { err -> _feedbackMessage.value = err.message ?: "সঠিক https:// লিংক দিন।" }
+    }
+
+    fun resetApiDownloadUrl() {
+        apiConfigStore.resetToDefault()
+        _feedbackMessage.value = "ডিফল্ট API ডাউনলোড লিংক ফিরিয়ে আনা হয়েছে।"
     }
 
     fun clearFeedback() {

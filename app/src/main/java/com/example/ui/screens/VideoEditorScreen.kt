@@ -432,7 +432,9 @@ fun VideoEditorScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (state.savedUri != null) "Exported & Saved in Gallery!" else "Export Cinema MP4 • গ্যালারিতে সেভ",
+                            if (state.savedUri != null) "Downloaded via API!" else "Export & Download (API)",
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -76,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AccessKeyStatusValues
 import com.example.data.IssuedKeyEntity
 import com.example.data.formatShortTimestamp
+import com.example.ui.components.ApiDownloadSheet
 import com.example.ui.components.RoyalStatusPill
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.components.sharePlainText
@@ -108,12 +110,14 @@ fun AdminPanelScreen(
     val context = LocalContext.current
     val issuedKeys by viewModel.issuedKeys.collectAsStateWithLifecycle()
     val publicConfig by viewModel.publicConfig.collectAsStateWithLifecycle()
+    val apiDownloadUrl by viewModel.apiDownloadUrl.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val lastGeneratedKey by viewModel.lastGeneratedKey.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showApiTestSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(feedback) {
         feedback?.let {
@@ -214,11 +218,23 @@ fun AdminPanelScreen(
                 2 -> AdminSettingsTab(
                     currentTelegramUrl = publicConfig.telegramUrl,
                     currentSupportMessage = publicConfig.supportMessage,
+                    currentApiUrl = apiDownloadUrl,
+                    onSaveApiUrl = viewModel::saveApiDownloadUrl,
+                    onResetApiUrl = viewModel::resetApiDownloadUrl,
+                    onTestApiPage = { showApiTestSheet = true },
                     onSaveSupport = viewModel::saveSupportConfig,
                     onChangePin = viewModel::changeAdminPin,
                 )
             }
         }
+    }
+
+    if (showApiTestSheet) {
+        ApiDownloadSheet(
+            apiUrl = apiDownloadUrl,
+            payload = null,
+            onDismiss = { showApiTestSheet = false },
+        )
     }
 }
 
@@ -593,9 +609,14 @@ private fun KeysRegistryTab(
 private fun AdminSettingsTab(
     currentTelegramUrl: String,
     currentSupportMessage: String,
+    currentApiUrl: String,
+    onSaveApiUrl: (String) -> Unit,
+    onResetApiUrl: () -> Unit,
+    onTestApiPage: () -> Unit,
     onSaveSupport: (String, String) -> Unit,
     onChangePin: (String, String, String) -> Unit,
 ) {
+    var apiUrlInput by remember(currentApiUrl) { mutableStateOf(currentApiUrl) }
     var telegramUrl by remember(currentTelegramUrl) { mutableStateOf(currentTelegramUrl) }
     var supportMsg by remember(currentSupportMessage) { mutableStateOf(currentSupportMessage) }
     var currentPin by remember { mutableStateOf("") }
@@ -607,6 +628,75 @@ private fun AdminSettingsTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = RoyalSurface,
+                border = BorderStroke(1.dp, EmeraldBright.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = EmeraldBright)
+                        Spacer(Modifier.width(8.dp))
+                        Text("API Auto-Download URL", color = EmeraldBright, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        text = "ছবি ও ভিডিও ডাউনলোড বাটনে চাপ দিলে এই API পেজটি অ্যাপের ভেতর অটো ওপেন হবে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedGoldText,
+                    )
+                    OutlinedTextField(
+                        value = apiUrlInput,
+                        onValueChange = { apiUrlInput = it },
+                        label = { Text("HTTPS API Link") },
+                        singleLine = true,
+                        colors = adminFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_api_url_input"),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onSaveApiUrl(apiUrlInput) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldPrimary,
+                                contentColor = IvoryText,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_save_api_url_button"),
+                        ) {
+                            Text("Save API", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onTestApiPage,
+                            border = BorderStroke(1.dp, GoldBright),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_test_api_url_button"),
+                        ) {
+                            Text("Test Page", color = GoldBright, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onResetApiUrl,
+                        border = BorderStroke(1.dp, RoyalSurfaceBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_reset_api_url_button"),
+                    ) {
+                        Text("Reset Default API Link", color = MutedGoldText)
+                    }
+                }
+            }
+        }
         item {
             Surface(
                 shape = RoundedCornerShape(18.dp),

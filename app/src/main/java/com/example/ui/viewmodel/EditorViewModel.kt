@@ -11,6 +11,7 @@ import com.example.ai.PhotoEditRecipe
 import com.example.ai.PhotoPreset
 import com.example.ai.VideoEditPlan
 import com.example.ai.VideoPreset
+import com.example.data.PendingMediaPayload
 import com.example.media.MediaEditEngine
 import com.example.media.PersonSegmentationHelper
 import kotlinx.coroutines.CancellationException
@@ -70,6 +71,12 @@ class EditorViewModel : ViewModel() {
 
     private val _videoState = MutableStateFlow(VideoEditorUiState())
     val videoState: StateFlow<VideoEditorUiState> = _videoState.asStateFlow()
+
+    private val _pendingApiMedia = MutableStateFlow<PendingMediaPayload?>(null)
+    val pendingApiMedia: StateFlow<PendingMediaPayload?> = _pendingApiMedia.asStateFlow()
+
+    private val _isApiSheetOpen = MutableStateFlow(false)
+    val isApiSheetOpen: StateFlow<Boolean> = _isApiSheetOpen.asStateFlow()
 
     // --- PHOTO AUTO-EDIT ---
 
@@ -213,6 +220,14 @@ class EditorViewModel : ViewModel() {
         super.onCleared()
         cachedPersonMask?.recycle()
         cachedPersonMask = null
+        _pendingApiMedia.value?.cacheFile?.delete()
+        _pendingApiMedia.value = null
+    }
+
+    fun dismissApiDownloadSheet() {
+        _isApiSheetOpen.value = false
+        _pendingApiMedia.value?.cacheFile?.delete()
+        _pendingApiMedia.value = null
     }
 
     fun saveEditedPhoto(context: Context) {
@@ -220,13 +235,15 @@ class EditorViewModel : ViewModel() {
         if (_photoState.value.isSaving) return
         _photoState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            MediaEditEngine.saveBitmapToGallery(context.applicationContext, edited)
-                .onSuccess { uri ->
+            MediaEditEngine.saveBitmapToCache(context.applicationContext, edited)
+                .onSuccess { payload ->
+                    _pendingApiMedia.value?.cacheFile?.delete()
+                    _pendingApiMedia.value = payload
+                    _isApiSheetOpen.value = true
                     _photoState.update {
                         it.copy(
                             isSaving = false,
-                            savedUri = uri,
-                            statusBanner = "ছবি HD কোয়ালিটিতে গ্যালারিতে সেভ হয়েছে! (Pictures/TamimAutoEditAI)",
+                            statusBanner = "API অটো-ডাউনলোড হাব খোলা হয়েছে!",
                         )
                     }
                 }
@@ -234,7 +251,7 @@ class EditorViewModel : ViewModel() {
                     _photoState.update {
                         it.copy(
                             isSaving = false,
-                            errorMessage = error.localizedMessage ?: "ছবি সেভ করা যায়নি।",
+                            errorMessage = error.localizedMessage ?: "ছবি প্রস্তুত করা যায়নি।",
                         )
                     }
                 }
@@ -370,7 +387,7 @@ class EditorViewModel : ViewModel() {
             )
         }
         videoExportJob = viewModelScope.launch {
-            val result = MediaEditEngine.exportEditedVideoToGallery(
+            val result = MediaEditEngine.exportEditedVideoToCache(
                 context = context.applicationContext,
                 inputUri = uri,
                 plan = plan,
@@ -379,13 +396,15 @@ class EditorViewModel : ViewModel() {
                 },
             )
             result
-                .onSuccess { saved ->
+                .onSuccess { payload ->
+                    _pendingApiMedia.value?.cacheFile?.delete()
+                    _pendingApiMedia.value = payload
+                    _isApiSheetOpen.value = true
                     _videoState.update {
                         it.copy(
                             isExporting = false,
                             exportProgress = 1f,
-                            savedUri = saved,
-                            statusBanner = "ভিডিও গ্যালারিতে সেভ হয়েছে! (Movies/TamimAutoEditAI)",
+                            statusBanner = "ভিডিও প্রস্তুত! API অটো-ডাউনলোড হাব খোলা হয়েছে।",
                         )
                     }
                 }
