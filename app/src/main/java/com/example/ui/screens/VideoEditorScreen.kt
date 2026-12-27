@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +67,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.example.ai.EditPresets
+import com.example.ai.VideoPreset
 import com.example.media.MediaEditEngine
 import com.example.ui.components.GoldenAiScanOverlay
 import com.example.ui.components.RoyalStatusPill
@@ -88,6 +92,8 @@ fun VideoEditorScreen(
     state: VideoEditorUiState,
     onSelectVideo: (Uri) -> Unit,
     onRunAutoEdit: () -> Unit,
+    onSelectPreset: (VideoPreset) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
     onExportVideo: () -> Unit,
     onCancelExport: () -> Unit,
     modifier: Modifier = Modifier,
@@ -274,8 +280,73 @@ fun VideoEditorScreen(
             }
         }
 
-        // Export Progress / Button
+        // LUT Presets, Speed Controls & Export Progress / Button
         if (state.plan != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Cinema LUT Preset",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedGoldText,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        EditPresets.videoPresets.forEach { preset ->
+                            val selected = state.activePresetId == preset.id
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectPreset(preset) },
+                                label = { Text(preset.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GoldPrimary,
+                                    selectedLabelColor = OnGoldDark,
+                                    containerColor = RoyalSurface,
+                                    labelColor = MutedGoldText,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = RoyalSurfaceBorder,
+                                    selectedBorderColor = GoldBright,
+                                ),
+                                modifier = Modifier.testTag("video_preset_${preset.id}"),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Speed:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MutedGoldText,
+                        )
+                        listOf(0.5f, 0.75f, 1.0f, 1.25f).forEach { speed ->
+                            val selected = kotlin.math.abs(state.plan.suggestedGlobalSpeed - speed) < 0.05f
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectSpeed(speed) },
+                                label = { Text("${speed}x") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = EmeraldPrimary,
+                                    selectedLabelColor = IvoryText,
+                                    containerColor = RoyalSurface,
+                                    labelColor = MutedGoldText,
+                                ),
+                                modifier = Modifier.testTag("video_speed_${speed}"),
+                            )
+                        }
+                    }
+                }
+            }
             item {
                 if (state.isExporting) {
                     Surface(

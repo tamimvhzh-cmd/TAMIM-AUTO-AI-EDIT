@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +18,9 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +30,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -48,10 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppPublicConfig
 import com.example.data.formatRemainingDuration
-import com.example.ui.components.RoyalStatusPill
 import com.example.ui.components.TamimBrandLogo
 import com.example.ui.components.TelegramHelpSheet
 import com.example.ui.components.TelegramSupportFab
+import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
@@ -59,6 +61,7 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.IvoryText
 import com.example.ui.theme.MutedGoldText
+import com.example.ui.theme.RoyalSurface
 import com.example.ui.theme.royalCinemaBackground
 import com.example.ui.viewmodel.EditorViewModel
 
@@ -66,20 +69,23 @@ import com.example.ui.viewmodel.EditorViewModel
 @Composable
 fun StudioHomeScreen(
     editorViewModel: EditorViewModel,
-    isAdmin: Boolean,
     expiresAtMillis: Long?,
     publicConfig: AppPublicConfig,
-    onOpenAdmin: () -> Unit,
-    onSignOut: () -> Unit,
+    adminPinError: String?,
+    onSubmitAdminPin: (String) -> Unit,
+    onClearAdminPinError: () -> Unit,
+    onLockSession: () -> Unit,
 ) {
     val context = LocalContext.current
     val photoState by editorViewModel.photoState.collectAsStateWithLifecycle()
     val videoState by editorViewModel.videoState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showTelegramSheet by remember { mutableStateOf(false) }
+    var showAdminPinDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
 
-    val validityText = remember(isAdmin, expiresAtMillis) {
-        if (isAdmin) "ADMIN VIP" else formatRemainingDuration(expiresAtMillis)
+    val validityText = remember(expiresAtMillis) {
+        formatRemainingDuration(expiresAtMillis)
     }
 
     Scaffold(
@@ -102,45 +108,41 @@ fun StudioHomeScreen(
                                     fontWeight = FontWeight.Bold,
                                 ),
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = validityText,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = if (isAdmin) GoldPrimary else EmeraldBright,
-                                    ),
-                                )
-                            }
+                            Text(
+                                text = "$validityText • Offline AI",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = EmeraldBright,
+                                ),
+                            )
                         }
                     }
                 },
                 actions = {
-                    if (isAdmin) {
-                        IconButton(
-                            onClick = onOpenAdmin,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(CrimsonContainer.copy(alpha = 0.8f))
-                                .border(1.dp, GoldPrimary.copy(alpha = 0.7f), CircleShape)
-                                .testTag("studio_admin_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AdminPanelSettings,
-                                contentDescription = "Admin Panel",
-                                tint = GoldBright,
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                    }
                     IconButton(
-                        onClick = onSignOut,
+                        onClick = {
+                            onClearAdminPinError()
+                            showAdminPinDialog = true
+                        },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(CrimsonContainer.copy(alpha = 0.85f))
+                            .border(1.dp, GoldPrimary.copy(alpha = 0.75f), CircleShape)
+                            .testTag("studio_admin_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AdminPanelSettings,
+                            contentDescription = "Admin Panel",
+                            tint = GoldBright,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(
+                        onClick = { showLogoutConfirm = true },
                         modifier = Modifier.testTag("studio_sign_out_button"),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = "Sign Out",
+                            contentDescription = "Lock App",
                             tint = MutedGoldText,
                         )
                     }
@@ -200,6 +202,7 @@ fun StudioHomeScreen(
                     onSelectPhoto = { uri -> editorViewModel.selectPhoto(context, uri) },
                     onRunAutoEdit = editorViewModel::runPhotoAutoEdit,
                     onSavePhoto = { editorViewModel.saveEditedPhoto(context) },
+                    onSelectPreset = editorViewModel::applyPhotoPreset,
                     onAdjustFaceLift = { v -> editorViewModel.tweakPhotoRecipe { it.copy(faceLift = v) } },
                     onAdjustBlur = { v -> editorViewModel.tweakPhotoRecipe { it.copy(backgroundBlur = v) } },
                     onAdjustContrast = { v -> editorViewModel.tweakPhotoRecipe { it.copy(contrast = v) } },
@@ -212,6 +215,8 @@ fun StudioHomeScreen(
                     state = videoState,
                     onSelectVideo = { uri -> editorViewModel.selectVideo(context, uri) },
                     onRunAutoEdit = editorViewModel::runVideoAutoEdit,
+                    onSelectPreset = editorViewModel::applyVideoPreset,
+                    onSelectSpeed = editorViewModel::setVideoSpeed,
                     onExportVideo = { editorViewModel.exportEditedVideo(context) },
                     onCancelExport = editorViewModel::cancelVideoExport,
                 )
@@ -223,6 +228,53 @@ fun StudioHomeScreen(
         TelegramHelpSheet(
             config = publicConfig,
             onDismiss = { showTelegramSheet = false },
+        )
+    }
+
+    if (showAdminPinDialog) {
+        AdminPinDialog(
+            errorMessage = adminPinError,
+            onDismiss = {
+                showAdminPinDialog = false
+                onClearAdminPinError()
+            },
+            onSubmit = { pin -> onSubmitAdminPin(pin) },
+        )
+    }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            containerColor = RoyalSurface,
+            titleContentColor = GoldBright,
+            textContentColor = IvoryText,
+            title = { Text("অ্যাপ লক করবেন?") },
+            text = {
+                Text(
+                    text = "লগআউট করলে বর্তমান পাসওয়ার্ডটি আর দ্বিতীয়বার ব্যবহার করা যাবে না। নতুন পাসওয়ার্ড লাগবে।",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MutedGoldText,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutConfirm = false
+                        onLockSession()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonBright,
+                        contentColor = IvoryText,
+                    ),
+                ) {
+                    Text("Lock Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) {
+                    Text("Cancel", color = MutedGoldText)
+                }
+            },
         )
     }
 }

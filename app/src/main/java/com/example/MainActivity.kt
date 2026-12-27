@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,13 +28,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,20 +39,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.auth.attemptAutoSignIn
-import com.example.auth.signOutUser
 import com.example.core.clearLastCrash
-import com.example.core.configureAppCheck
 import com.example.core.installCrashRecorder
-import com.example.core.isFirebaseReady
 import com.example.core.readLastCrash
-import com.example.data.AccessRepository
-import com.example.data.AppPublicConfig
+import com.example.data.LocalAccessRepository
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.screens.AccessGateScreen
 import com.example.ui.screens.AdminPanelScreen
@@ -73,21 +64,11 @@ import com.example.ui.viewmodel.AccessUiState
 import com.example.ui.viewmodel.AdminViewModel
 import com.example.ui.viewmodel.EditorViewModel
 import com.example.ui.viewmodel.SessionViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Capture any unexpected startup crash so users can see/copy the exact cause next launch
         installCrashRecorder(this)
-
-        // CRITICAL: Initialize Firebase App Check with launch intent BEFORE Compose UI, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
-
         enableEdgeToEdge()
 
         setContent {
@@ -96,23 +77,16 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Transparent,
                 ) {
-                    TamimAppRoot()
+                    TamimOfflineAppRoot()
                 }
             }
         }
     }
 }
 
-private enum class AppDestination {
-    GATE,
-    STUDIO,
-    ADMIN,
-}
-
 @Composable
-private fun TamimAppRoot() {
+private fun TamimOfflineAppRoot() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var lastCrash by remember { mutableStateOf(readLastCrash(context)) }
     if (lastCrash != null) {
@@ -127,109 +101,70 @@ private fun TamimAppRoot() {
         return
     }
 
-    val firebaseReady = remember(context) { isFirebaseReady(context) }
-    val credentialManager = remember(context) {
-        runCatching { CredentialManager.create(context) }.getOrNull()
-    }
+    val repository = remember(context) { LocalAccessRepository(context.applicationContext) }
+    val sessionViewModel: SessionViewModel = viewModel(
+        factory = viewModelFactory { initializer { SessionViewModel(repository) } },
+    )
+    val adminViewModel: AdminViewModel = viewModel(
+        factory = viewModelFactory { initializer { AdminViewModel(repository) } },
+    )
+    val editorViewModel: EditorViewModel = viewModel(
+        factory = viewModelFactory { initializer { EditorViewModel() } },
+    )
 
-    if (!firebaseReady) {
-        AccessGateScreen(
-            isSignedIn = false,
-            userEmail = null,
-            isAdmin = false,
-            isBanned = false,
-            isExpired = false,
-            isRedeeming = false,
-            redeemError = "এই APK বিল্ডে Firebase কনফিগারেশন (app/google-services.json) পাওয়া যায়নি। GitHub রিপোজিটরিতে app/google-services.json যোগ করে নতুন APK বিল্ড করুন অথবা টেলিগ্রামে যোগাযোগ করুন।",
-            redeemSuccess = null,
-            publicConfig = AppPublicConfig(),
-            onGoogleAuthSuccess = {},
-            onRedeemKey = {},
-            onOpenAdmin = {},
-            onSignOut = {},
+    val accessState by sessionViewModel.accessState.collectAsStateWithLifecycle()
+    val isAdminUnlocked by sessionViewModel.isAdminUnlocked.collectAsStateWithLifecycle()
+    val adminPinError by sessionViewModel.adminPinError.collectAsStateWithLifecycle()
+    val redeemLoading by sessionViewModel.redeemLoading.collectAsStateWithLifecycle()
+    val redeemError by sessionViewModel.redeemError.collectAsStateWithLifecycle()
+    val redeemSuccess by sessionViewModel.redeemMessage.collectAsStateWithLifecycle()
+    val publicConfig by sessionViewModel.publicConfig.collectAsStateWithLifecycle()
+
+    if (isAdminUnlocked) {
+        AdminPanelScreen(
+            viewModel = adminViewModel,
+            onBack = sessionViewModel::lockAdmin,
         )
         return
     }
 
-    var currentUser by remember {
-        mutableStateOf<FirebaseUser?>(runCatching { Firebase.auth.currentUser }.getOrNull())
-    }
-    var autoCheckAttempted by remember { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    when (val state = accessState) {
+        AccessUiState.Loading -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .royalCinemaBackground(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = GoldPrimary)
+            }
         }
-        runCatching { Firebase.auth.addAuthStateListener(listener) }
-        onDispose { runCatching { Firebase.auth.removeAuthStateListener(listener) } }
-    }
 
-    LaunchedEffect(Unit) {
-        if (!autoCheckAttempted && currentUser == null) {
-            autoCheckAttempted = true
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = { currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() },
-                onUnauthenticated = {},
-                scope = scope,
-            )
-        }
-    }
-
-    val user = currentUser
-    if (user == null) {
-        AccessGateScreen(
-            isSignedIn = false,
-            userEmail = null,
-            isAdmin = false,
-            isBanned = false,
-            isExpired = false,
-            isRedeeming = false,
-            redeemError = null,
-            redeemSuccess = null,
-            publicConfig = AppPublicConfig(),
-            onGoogleAuthSuccess = { currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() },
-            onRedeemKey = {},
-            onOpenAdmin = {},
-            onSignOut = {},
-        )
-    } else {
-        val uid = user.uid
-        key(uid) {
-            val repository = remember(context) { AccessRepository(context.applicationContext) }
-            val sessionViewModel: SessionViewModel = viewModel(
-                key = "session_$uid",
-                factory = viewModelFactory {
-                    initializer { SessionViewModel(repository) }
-                },
-            )
-            val editorViewModel: EditorViewModel = viewModel(
-                key = "editor_$uid",
-                factory = viewModelFactory {
-                    initializer { EditorViewModel() }
-                },
-            )
-            val adminViewModel: AdminViewModel = viewModel(
-                key = "admin_$uid",
-                factory = viewModelFactory {
-                    initializer { AdminViewModel(repository) }
-                },
-            )
-
-            AuthenticatedAppShell(
-                userEmail = user.email,
-                sessionViewModel = sessionViewModel,
-                editorViewModel = editorViewModel,
-                adminViewModel = adminViewModel,
-                onSignOut = {
-                    signOutUser(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        onSignOutComplete = { currentUser = null },
-                    )
-                },
-            )
+        is AccessUiState.Ready -> {
+            if (state.hasAccess) {
+                StudioHomeScreen(
+                    editorViewModel = editorViewModel,
+                    expiresAtMillis = state.expiresAtMillis,
+                    publicConfig = publicConfig,
+                    adminPinError = adminPinError,
+                    onSubmitAdminPin = { pin -> sessionViewModel.unlockAdminWithPin(pin) {} },
+                    onClearAdminPinError = sessionViewModel::clearAdminPinError,
+                    onLockSession = sessionViewModel::lockStudioSession,
+                )
+            } else {
+                AccessGateScreen(
+                    deviceCode = state.deviceCode,
+                    isExpired = state.isExpired,
+                    isRedeeming = redeemLoading,
+                    redeemError = redeemError,
+                    redeemSuccess = redeemSuccess,
+                    adminPinError = adminPinError,
+                    publicConfig = publicConfig,
+                    onRedeemKey = sessionViewModel::redeemKey,
+                    onSubmitAdminPin = { pin -> sessionViewModel.unlockAdminWithPin(pin) {} },
+                    onClearAdminPinError = sessionViewModel::clearAdminPinError,
+                )
+            }
         }
     }
 }
@@ -244,7 +179,7 @@ private fun CrashDiagnosticScreen(
         modifier = Modifier
             .fillMaxSize()
             .royalCinemaBackground()
-            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(20.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -314,96 +249,6 @@ private fun CrashDiagnosticScreen(
                         Text("Continue")
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AuthenticatedAppShell(
-    userEmail: String?,
-    sessionViewModel: SessionViewModel,
-    editorViewModel: EditorViewModel,
-    adminViewModel: AdminViewModel,
-    onSignOut: () -> Unit,
-) {
-    val accessState by sessionViewModel.accessState.collectAsStateWithLifecycle()
-    val redeemLoading by sessionViewModel.redeemLoading.collectAsStateWithLifecycle()
-    val redeemError by sessionViewModel.redeemError.collectAsStateWithLifecycle()
-    val redeemSuccess by sessionViewModel.redeemMessage.collectAsStateWithLifecycle()
-    val publicConfig by sessionViewModel.publicConfig.collectAsStateWithLifecycle()
-
-    var currentDest by remember { mutableStateOf(AppDestination.GATE) }
-
-    when (val state = accessState) {
-        AccessUiState.Loading -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .royalCinemaBackground(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = GoldPrimary)
-            }
-        }
-
-        is AccessUiState.Error -> {
-            AccessGateScreen(
-                isSignedIn = true,
-                userEmail = userEmail,
-                isAdmin = false,
-                isBanned = false,
-                isExpired = false,
-                isRedeeming = false,
-                redeemError = state.message,
-                redeemSuccess = null,
-                publicConfig = publicConfig,
-                onGoogleAuthSuccess = {},
-                onRedeemKey = sessionViewModel::redeemKey,
-                onOpenAdmin = {},
-                onSignOut = onSignOut,
-            )
-        }
-
-        is AccessUiState.Ready -> {
-            val activeDest = when {
-                currentDest == AppDestination.ADMIN && state.isAdmin -> AppDestination.ADMIN
-                state.hasAccess -> AppDestination.STUDIO
-                else -> AppDestination.GATE
-            }
-
-            when (activeDest) {
-                AppDestination.ADMIN -> AdminPanelScreen(
-                    viewModel = adminViewModel,
-                    onBack = {
-                        currentDest = if (state.hasAccess) AppDestination.STUDIO else AppDestination.GATE
-                    },
-                )
-
-                AppDestination.STUDIO -> StudioHomeScreen(
-                    editorViewModel = editorViewModel,
-                    isAdmin = state.isAdmin,
-                    expiresAtMillis = state.expiresAtMillis,
-                    publicConfig = publicConfig,
-                    onOpenAdmin = { currentDest = AppDestination.ADMIN },
-                    onSignOut = onSignOut,
-                )
-
-                AppDestination.GATE -> AccessGateScreen(
-                    isSignedIn = true,
-                    userEmail = userEmail,
-                    isAdmin = state.isAdmin,
-                    isBanned = state.isBanned,
-                    isExpired = state.isExpired,
-                    isRedeeming = redeemLoading,
-                    redeemError = redeemError,
-                    redeemSuccess = redeemSuccess,
-                    publicConfig = publicConfig,
-                    onGoogleAuthSuccess = {},
-                    onRedeemKey = sessionViewModel::redeemKey,
-                    onOpenAdmin = { currentDest = AppDestination.ADMIN },
-                    onSignOut = onSignOut,
-                )
             }
         }
     }

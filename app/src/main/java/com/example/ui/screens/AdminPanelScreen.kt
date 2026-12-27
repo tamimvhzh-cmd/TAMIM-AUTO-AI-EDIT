@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +29,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.LockReset
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VpnKey
@@ -69,20 +68,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.AccessKeyRecord
-import com.example.data.AccessKeyStatus
-import com.example.data.UserProfileRecord
-import com.example.data.formatRemainingDuration
-import com.example.data.toShortDateLabel
+import com.example.data.AccessKeyStatusValues
+import com.example.data.IssuedKeyEntity
+import com.example.data.formatShortTimestamp
 import com.example.ui.components.RoyalStatusPill
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.components.sharePlainText
 import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.CrimsonContainer
-import com.example.ui.theme.CrimsonPrimary
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldPrimary
@@ -96,9 +94,7 @@ import com.example.ui.theme.RoyalSurface
 import com.example.ui.theme.RoyalSurfaceBorder
 import com.example.ui.theme.StatusActive
 import com.example.ui.theme.StatusBanned
-import com.example.ui.theme.StatusExpired
 import com.example.ui.theme.royalCinemaBackground
-import com.example.ui.viewmodel.AdminListState
 import com.example.ui.viewmodel.AdminViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,8 +106,7 @@ fun AdminPanelScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
-    val keysState by viewModel.keysState.collectAsStateWithLifecycle()
-    val usersState by viewModel.usersState.collectAsStateWithLifecycle()
+    val issuedKeys by viewModel.issuedKeys.collectAsStateWithLifecycle()
     val publicConfig by viewModel.publicConfig.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val lastGeneratedKey by viewModel.lastGeneratedKey.collectAsStateWithLifecycle()
@@ -123,7 +118,7 @@ fun AdminPanelScreen(
     LaunchedEffect(feedback) {
         feedback?.let {
             snackbarHostState.showSnackbar(it)
-            viewModel.consumeFeedback()
+            viewModel.clearFeedback()
         }
     }
 
@@ -139,22 +134,21 @@ fun AdminPanelScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Admin Panel",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = GoldBright,
+                            text = "ADMIN CONTROL PANEL",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                color = GoldBright,
+                                fontWeight = FontWeight.Bold,
+                            ),
                         )
                         Text(
-                            text = "পাসওয়ার্ড ও ইউজার ম্যানেজমেন্ট",
+                            text = "Offline Device-Locked Key Manager",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MutedGoldText,
+                            color = EmeraldBright,
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("admin_back_button"),
-                    ) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("admin_back_button")) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
@@ -173,7 +167,7 @@ fun AdminPanelScreen(
         ) {
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
-                containerColor = Color(0xCC0B1410),
+                containerColor = Color(0xB809120E),
                 contentColor = GoldBright,
             ) {
                 Tab(
@@ -181,52 +175,47 @@ fun AdminPanelScreen(
                     onClick = { selectedTab = 0 },
                     text = { Text("Create Key") },
                     icon = { Icon(Icons.Rounded.VpnKey, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("admin_tab_generate"),
+                    modifier = Modifier.testTag("admin_tab_create"),
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Users & Keys") },
-                    icon = { Icon(Icons.Rounded.People, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("admin_tab_manage"),
+                    text = { Text("Keys (${issuedKeys.size})") },
+                    icon = { Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("admin_tab_keys"),
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("Support") },
+                    text = { Text("Settings") },
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("admin_tab_settings"),
                 )
             }
 
             when (selectedTab) {
-                0 -> GenerateKeyTab(
+                0 -> CreateKeyTab(
+                    thisDeviceCode = viewModel.thisDeviceCode,
                     isBusy = isBusy,
                     lastGeneratedKey = lastGeneratedKey,
                     onGenerate = viewModel::generateKey,
-                    onCopy = { code -> copyTextToClipboard(context, code, "কপি হয়েছে: $code") },
-                    onShare = { code ->
-                        sharePlainText(
-                            context,
-                            "TAMIM AUTO EDIT AI Access Password:\n$code\n\nঅ্যাপে লগইন করে আনলক করুন।",
-                        )
-                    },
+                    onCopy = { copyTextToClipboard(context, it, "পাসওয়ার্ড কপি হয়েছে!") },
+                    onShare = { sharePlainText(context, it) },
                 )
 
-                1 -> ManageKeysAndUsersTab(
-                    keysState = keysState,
-                    usersState = usersState,
-                    onToggleKeyBan = viewModel::toggleKeyBan,
-                    onDeleteKey = viewModel::deleteKey,
-                    onToggleUserBan = viewModel::toggleUserBan,
-                    onCopyKey = { code -> copyTextToClipboard(context, code, "কপি হয়েছে: $code") },
+                1 -> KeysRegistryTab(
+                    keys = issuedKeys,
+                    onToggleBan = viewModel::setKeyBanned,
+                    onDelete = viewModel::deleteKey,
+                    onCopy = { copyTextToClipboard(context, it, "পাসওয়ার্ড কপি হয়েছে!") },
+                    onShare = { sharePlainText(context, it) },
                 )
 
-                2 -> SupportSettingsTab(
-                    initialUrl = publicConfig.telegramUrl,
-                    initialMessage = publicConfig.supportMessage,
-                    isBusy = isBusy,
-                    onSave = viewModel::saveTelegramConfig,
+                2 -> AdminSettingsTab(
+                    currentTelegramUrl = publicConfig.telegramUrl,
+                    currentSupportMessage = publicConfig.supportMessage,
+                    onSaveSupport = viewModel::saveSupportConfig,
+                    onChangePin = viewModel::changeAdminPin,
                 )
             }
         }
@@ -234,101 +223,133 @@ fun AdminPanelScreen(
 }
 
 @Composable
-private fun GenerateKeyTab(
+private fun CreateKeyTab(
+    thisDeviceCode: String,
     isBusy: Boolean,
-    lastGeneratedKey: String?,
-    onGenerate: (Int, String) -> Unit,
+    lastGeneratedKey: IssuedKeyEntity?,
+    onGenerate: (String, Int, String) -> Unit,
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
 ) {
-    val presetDays = listOf(1, 2, 3, 4, 5, 7, 15, 30)
-    var selectedDaysText by remember { mutableStateOf("1") }
-    var noteText by remember { mutableStateOf("") }
-    val parsedDays = selectedDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 1
+    var targetDevice by remember { mutableStateOf("") }
+    var daysInput by remember { mutableStateOf("1") }
+    var noteInput by remember { mutableStateOf("") }
+    val presets = listOf(1, 2, 3, 5, 7, 15, 30)
 
     LazyColumn(
-        contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = RoyalSurface,
-                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text(
-                        text = "কাস্টম মেয়াদের পাসওয়ার্ড তৈরি করুন",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = GoldBright,
+                        text = "Generate Device-Locked Password",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = GoldBright,
+                            fontWeight = FontWeight.Bold,
+                        ),
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "প্রিভিউ ফরম্যাট: TAMIM-EDIT-${parsedDays}DAY-XXXXX",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EmeraldBright,
+                        text = "কাস্টমারের Device Code বসালে এমন পাসওয়ার্ড তৈরি হবে যেটা শুধু ওই ফোনেই একবার কাজ করবে।",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MutedGoldText,
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
 
+                    OutlinedTextField(
+                        value = targetDevice,
+                        onValueChange = { targetDevice = it.uppercase() },
+                        label = { Text("Customer Device Code") },
+                        placeholder = { Text("TM-8K2P-4N9X") },
+                        leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = EmeraldBright) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        colors = adminFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_device_code_input"),
+                    )
+
+                    OutlinedButton(
+                        onClick = { targetDevice = thisDeviceCode },
+                        border = BorderStroke(1.dp, EmeraldBright.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_use_this_device_button"),
+                    ) {
+                        Text("Use This Phone ($thisDeviceCode)", color = EmeraldBright)
+                    }
+
+                    Text(
+                        text = "মেয়াদ (Days)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedGoldText,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        presetDays.forEach { day ->
-                            val isSelected = selectedDaysText == day.toString()
+                        presets.forEach { d ->
+                            val selected = daysInput == d.toString()
                             FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedDaysText = day.toString() },
-                                label = { Text("${day}D") },
+                                selected = selected,
+                                onClick = { daysInput = d.toString() },
+                                label = { Text("${d}D") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = GoldPrimary,
                                     selectedLabelColor = OnGoldDark,
                                     containerColor = Color(0xFF0A120E),
-                                    labelColor = IvoryText,
+                                    labelColor = MutedGoldText,
                                 ),
-                                modifier = Modifier.testTag("day_chip_$day"),
+                                modifier = Modifier.testTag("admin_days_chip_$d"),
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
-                        value = selectedDaysText,
-                        onValueChange = { value ->
-                            selectedDaysText = value.filter { it.isDigit() }.take(3)
-                        },
-                        label = { Text("Custom Days (১–৩৬৫ দিন)") },
+                        value = daysInput,
+                        onValueChange = { daysInput = it.filter { ch -> ch.isDigit() }.take(3) },
+                        label = { Text("Custom Days (1–365)") },
+                        singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
                         colors = adminFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("custom_days_input"),
+                            .testTag("admin_custom_days_input"),
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
-                        value = noteText,
-                        onValueChange = { noteText = it.take(150) },
-                        label = { Text("Customer / Note (ঐচ্ছিক)") },
+                        value = noteInput,
+                        onValueChange = { noteInput = it.take(120) },
+                        label = { Text("Customer Name / Note (Optional)") },
                         singleLine = true,
                         colors = adminFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("key_note_input"),
+                            .testTag("admin_key_note_input"),
                     )
 
-                    Spacer(modifier = Modifier.height(18.dp))
                     Button(
                         onClick = {
-                            onGenerate(parsedDays, noteText)
-                            noteText = ""
+                            val d = daysInput.toIntOrNull()?.coerceIn(1, 365) ?: 1
+                            onGenerate(targetDevice, d, noteInput)
                         },
-                        enabled = !isBusy && selectedDaysText.isNotBlank(),
+                        enabled = !isBusy && targetDevice.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = GoldPrimary,
                             contentColor = OnGoldDark,
@@ -337,77 +358,84 @@ private fun GenerateKeyTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
-                            .testTag("generate_key_button"),
+                            .testTag("admin_generate_key_button"),
                     ) {
                         if (isBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = OnGoldDark,
-                                strokeWidth = 2.dp,
-                            )
+                            CircularProgressIndicator(Modifier.size(20.dp), OnGoldDark, strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Generate Password ($parsedDays DAY)")
+                            Icon(Icons.Rounded.VpnKey, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Generate Locked Password")
                         }
                     }
                 }
             }
         }
 
-        if (lastGeneratedKey != null) {
+        lastGeneratedKey?.let { key ->
             item {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = EmeraldContainer.copy(alpha = 0.85f),
                     border = BorderStroke(1.2.dp, EmeraldBright),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "সর্বশেষ তৈরি পাসওয়ার্ড",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFA9F5D3),
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = lastGeneratedKey,
-                            style = MaterialTheme.typography.titleLarge.copy(color = GoldBright),
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            OutlinedButton(
-                                onClick = { onCopy(lastGeneratedKey) },
-                                border = BorderStroke(1.dp, GoldPrimary),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("copy_generated_key_button"),
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Copy", color = GoldBright)
-                            }
+                            Text("Generated Key Ready!", color = EmeraldBright, fontWeight = FontWeight.Bold)
+                            RoyalStatusPill(text = "${key.durationDays} DAY", accentColor = GoldBright)
+                        }
+                        Text(
+                            text = key.keyCode,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                color = GoldBright,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            modifier = Modifier.testTag("admin_generated_key_text"),
+                        )
+                        Text(
+                            text = "Locked to Device: ${key.targetDeviceCode}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = IvoryText,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
-                                onClick = { onShare(lastGeneratedKey) },
+                                onClick = { onCopy(key.keyCode) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldPrimary,
-                                    contentColor = IvoryText,
+                                    containerColor = GoldPrimary,
+                                    contentColor = OnGoldDark,
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .testTag("share_generated_key_button"),
+                                    .testTag("admin_copy_generated_key_button"),
                             ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Share")
+                                Text("Copy")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onShare(
+                                        "TAMIM AUTO EDIT AI\nPassword: ${key.keyCode}\nDevice: ${key.targetDeviceCode}\nValidity: ${key.durationDays} Day(s)",
+                                    )
+                                },
+                                border = BorderStroke(1.dp, GoldBright),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("admin_share_generated_key_button"),
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Share", color = GoldBright)
                             }
                         }
                     }
@@ -418,319 +446,227 @@ private fun GenerateKeyTab(
 }
 
 @Composable
-private fun ManageKeysAndUsersTab(
-    keysState: AdminListState<AccessKeyRecord>,
-    usersState: AdminListState<UserProfileRecord>,
-    onToggleKeyBan: (AccessKeyRecord) -> Unit,
-    onDeleteKey: (String) -> Unit,
-    onToggleUserBan: (UserProfileRecord) -> Unit,
-    onCopyKey: (String) -> Unit,
+private fun KeysRegistryTab(
+    keys: List<IssuedKeyEntity>,
+    onToggleBan: (String, Boolean) -> Unit,
+    onDelete: (String) -> Unit,
+    onCopy: (String) -> Unit,
+    onShare: (String) -> Unit,
 ) {
-    var showUsers by remember { mutableStateOf(false) }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FilterChip(
-                selected = !showUsers,
-                onClick = { showUsers = false },
-                label = { Text("Access Keys") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = GoldPrimary,
-                    selectedLabelColor = OnGoldDark,
-                ),
-                modifier = Modifier.testTag("filter_keys_chip"),
-            )
-            FilterChip(
-                selected = showUsers,
-                onClick = { showUsers = true },
-                label = { Text("Registered Users") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = CrimsonPrimary,
-                    selectedLabelColor = IvoryText,
-                ),
-                modifier = Modifier.testTag("filter_users_chip"),
-            )
-        }
-
-        if (!showUsers) {
-            when (keysState) {
-                AdminListState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    CircularProgressIndicator(color = GoldPrimary)
-                }
-                is AdminListState.Error -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                    Text(keysState.message, color = CrimsonBright)
-                }
-                is AdminListState.Success -> {
-                    if (keysState.items.isEmpty()) {
-                        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                            Text("কোনো পাসওয়ার্ড তৈরি করা হয়নি। 'Create Key' ট্যাব থেকে বানান।", color = MutedGoldText)
-                        }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(keysState.items, key = { it.code }) { keyRecord ->
-                                AdminKeyCard(
-                                    record = keyRecord,
-                                    onCopy = { onCopyKey(keyRecord.code) },
-                                    onToggleBan = { onToggleKeyBan(keyRecord) },
-                                    onDelete = { onDeleteKey(keyRecord.code) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            when (usersState) {
-                AdminListState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    CircularProgressIndicator(color = GoldPrimary)
-                }
-                is AdminListState.Error -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                    Text(usersState.message, color = CrimsonBright)
-                }
-                is AdminListState.Success -> {
-                    if (usersState.items.isEmpty()) {
-                        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                            Text("এখনো কোনো ইউজার সাইন-ইন করেননি।", color = MutedGoldText)
-                        }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(usersState.items, key = { it.userId }) { user ->
-                                AdminUserCard(
-                                    user = user,
-                                    onToggleBan = { onToggleUserBan(user) },
-                                )
-                            }
-                        }
-                    }
-                }
+    if (keys.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(24.dp),
+            ) {
+                Icon(Icons.Rounded.Key, contentDescription = null, tint = MutedGoldText, modifier = Modifier.size(44.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("এখনো কোনো পাসওয়ার্ড তৈরি করা হয়নি", color = IvoryText, style = MaterialTheme.typography.titleMedium)
+                Text("Create Key ট্যাব থেকে কাস্টমারের Device Code দিয়ে প্রথম কী তৈরি করুন।", color = MutedGoldText, style = MaterialTheme.typography.bodyMedium)
             }
         }
-    }
-}
-
-@Composable
-private fun AdminKeyCard(
-    record: AccessKeyRecord,
-    onCopy: () -> Unit,
-    onToggleBan: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val expired = record.isExpired()
-    val statusLabel = when {
-        record.parsedStatus == AccessKeyStatus.BANNED -> "BANNED"
-        record.parsedStatus == AccessKeyStatus.REVOKED -> "REVOKED"
-        expired -> "EXPIRED"
-        record.isClaimed -> "ACTIVE"
-        else -> "UNUSED"
-    }
-    val statusColor = when (statusLabel) {
-        "BANNED", "REVOKED" -> StatusBanned
-        "EXPIRED" -> StatusExpired
-        "ACTIVE" -> StatusActive
-        else -> GoldBright
+        return
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = RoyalSurface,
-        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth(),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
+        items(keys, key = { it.keyCode }) { entry ->
+            val isBanned = entry.status == AccessKeyStatusValues.BANNED
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = RoyalSurface,
+                border = BorderStroke(1.dp, if (isBanned) StatusBanned.copy(alpha = 0.65f) else RoyalSurfaceBorder),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = record.code,
-                    style = MaterialTheme.typography.labelMedium.copy(color = GoldBright),
-                    modifier = Modifier.weight(1f),
-                )
-                RoyalStatusPill(text = statusLabel, accentColor = statusColor)
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "মেয়াদ: ${record.durationDays} দিন • তৈরি: ${record.createdAt.toShortDateLabel()}",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (!record.boundUserEmail.isNullOrBlank()) {
-                Text(
-                    text = "ইউজার: ${record.boundUserName ?: ""} (${record.boundUserEmail}) • ${formatRemainingDuration(record.expiresAtMillis)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EmeraldBright,
-                )
-            }
-            if (!record.note.isNullOrBlank()) {
-                Text(
-                    text = "নোট: ${record.note}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MutedGoldText,
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onCopy) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Key", tint = GoldBright)
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                OutlinedButton(
-                    onClick = onToggleBan,
-                    border = BorderStroke(
-                        1.dp,
-                        if (record.parsedStatus == AccessKeyStatus.BANNED) EmeraldBright else CrimsonBright,
-                    ),
-                    modifier = Modifier.height(48.dp),
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(
-                        imageVector = if (record.parsedStatus == AccessKeyStatus.BANNED) Icons.Rounded.CheckCircle else Icons.Rounded.Block,
-                        contentDescription = null,
-                        tint = if (record.parsedStatus == AccessKeyStatus.BANNED) EmeraldBright else CrimsonBright,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry.keyCode,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = GoldBright,
+                        )
+                        RoyalStatusPill(
+                            text = if (isBanned) "BANNED" else "${entry.durationDays}D ACTIVE",
+                            accentColor = if (isBanned) StatusBanned else StatusActive,
+                        )
+                    }
                     Text(
-                        text = if (record.parsedStatus == AccessKeyStatus.BANNED) "Unban" else "Ban",
-                        color = if (record.parsedStatus == AccessKeyStatus.BANNED) EmeraldBright else CrimsonBright,
-                    )
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete Key", tint = MutedGoldText)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminUserCard(
-    user: UserProfileRecord,
-    onToggleBan: () -> Unit,
-) {
-    val accent = if (user.banned) StatusBanned else StatusActive
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (user.banned) CrimsonContainer.copy(alpha = 0.65f) else RoyalSurface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = user.displayName.ifBlank { "User" },
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = IvoryText,
-                    )
-                    RoyalStatusPill(
-                        text = if (user.banned) "BANNED" else "ACTIVE",
-                        accentColor = accent,
-                    )
-                }
-                Text(text = user.email, style = MaterialTheme.typography.bodyMedium)
-                if (!user.activeKeyCode.isNullOrBlank()) {
-                    Text(
-                        text = "${user.activeKeyCode} • ${formatRemainingDuration(user.expiresAtMillis)}",
+                        text = "Device: ${entry.targetDeviceCode} • ${formatShortTimestamp(entry.createdAtMillis)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = GoldBright,
+                        color = MutedGoldText,
                     )
+                    if (entry.note.isNotBlank()) {
+                        Text(text = entry.note, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { onCopy(entry.keyCode) }) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = GoldBright)
+                        }
+                        IconButton(
+                            onClick = {
+                                onShare("TAMIM AUTO EDIT AI\nPassword: ${entry.keyCode}\nDevice: ${entry.targetDeviceCode}\nDays: ${entry.durationDays}")
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Share", tint = EmeraldBright)
+                        }
+                        IconButton(onClick = { onToggleBan(entry.keyCode, !isBanned) }) {
+                            Icon(
+                                imageVector = if (isBanned) Icons.Rounded.CheckCircle else Icons.Rounded.Block,
+                                contentDescription = if (isBanned) "Unban" else "Ban",
+                                tint = if (isBanned) StatusActive else CrimsonBright,
+                            )
+                        }
+                        IconButton(onClick = { onDelete(entry.keyCode) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = MutedGoldText)
+                        }
+                    }
                 }
-            }
-            Button(
-                onClick = onToggleBan,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (user.banned) EmeraldPrimary else CrimsonPrimary,
-                    contentColor = IvoryText,
-                ),
-                modifier = Modifier.height(48.dp),
-            ) {
-                Text(if (user.banned) "Unban" else "Ban")
             }
         }
     }
 }
 
 @Composable
-private fun SupportSettingsTab(
-    initialUrl: String,
-    initialMessage: String,
-    isBusy: Boolean,
-    onSave: (String, String) -> Unit,
+private fun AdminSettingsTab(
+    currentTelegramUrl: String,
+    currentSupportMessage: String,
+    onSaveSupport: (String, String) -> Unit,
+    onChangePin: (String, String, String) -> Unit,
 ) {
-    var telegramUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
-    var supportMsg by remember(initialMessage) { mutableStateOf(initialMessage) }
+    var telegramUrl by remember(currentTelegramUrl) { mutableStateOf(currentTelegramUrl) }
+    var supportMsg by remember(currentSupportMessage) { mutableStateOf(currentSupportMessage) }
+    var currentPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(18.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = RoyalSurface,
-            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "টেলিগ্রাম হেল্প বাটন কনফিগারেশন",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = GoldBright,
-                )
-                OutlinedTextField(
-                    value = telegramUrl,
-                    onValueChange = { telegramUrl = it },
-                    label = { Text("Telegram Link (https://t.me/...)") },
-                    singleLine = true,
-                    colors = adminFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_telegram_url_input"),
-                )
-                OutlinedTextField(
-                    value = supportMsg,
-                    onValueChange = { supportMsg = it.take(300) },
-                    label = { Text("হেল্প মেসেজ (বাংলা/ইংরেজি)") },
-                    minLines = 3,
-                    colors = adminFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_support_msg_input"),
-                )
-                Button(
-                    onClick = { onSave(telegramUrl, supportMsg) },
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldPrimary,
-                        contentColor = OnGoldDark,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("save_telegram_config_button"),
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = RoyalSurface,
+                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Save Support Settings")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LockReset, contentDescription = null, tint = GoldBright)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Change Admin PIN", color = GoldBright, style = MaterialTheme.typography.titleMedium)
+                    }
+                    OutlinedTextField(
+                        value = currentPin,
+                        onValueChange = { currentPin = it.take(24) },
+                        label = { Text("Current PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        colors = adminFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newPin,
+                        onValueChange = { newPin = it.take(24) },
+                        label = { Text("New PIN (4–24 digits)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        colors = adminFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmPin,
+                        onValueChange = { confirmPin = it.take(24) },
+                        label = { Text("Confirm New PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        colors = adminFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = {
+                            onChangePin(currentPin, newPin, confirmPin)
+                            currentPin = ""
+                            newPin = ""
+                            confirmPin = ""
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldPrimary,
+                            contentColor = OnGoldDark,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("admin_change_pin_button"),
+                    ) {
+                        Text("Update Admin PIN")
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = RoyalSurface,
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Telegram Help Contact", color = EmeraldBright, style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = telegramUrl,
+                        onValueChange = { telegramUrl = it },
+                        label = { Text("Telegram Link (https://t.me/...)") },
+                        singleLine = true,
+                        colors = adminFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = supportMsg,
+                        onValueChange = { supportMsg = it },
+                        label = { Text("Help Message") },
+                        minLines = 2,
+                        colors = adminFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = { onSaveSupport(telegramUrl, supportMsg) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldPrimary,
+                            contentColor = IvoryText,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("admin_save_support_button"),
+                    ) {
+                        Text("Save Support Info")
+                    }
                 }
             }
         }
@@ -746,6 +682,6 @@ private fun adminFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = GoldBright,
     focusedTextColor = IvoryText,
     unfocusedTextColor = IvoryText,
-    focusedContainerColor = Color(0xFF0A1410),
-    unfocusedContainerColor = Color(0xFF070F0C),
+    focusedContainerColor = Color(0xFF0A120E),
+    unfocusedContainerColor = Color(0xFF09110D),
 )

@@ -27,30 +27,31 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TimerOff
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,16 +63,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
-import com.example.auth.onGoogleSignInClicked
 import com.example.data.AppPublicConfig
 import com.example.ui.components.RoyalDividerAccent
 import com.example.ui.components.RoyalStatusPill
 import com.example.ui.components.TamimBrandLogo
 import com.example.ui.components.TelegramHelpSheet
 import com.example.ui.components.TelegramSupportFab
+import com.example.ui.components.copyTextToClipboard
+import com.example.ui.components.sharePlainText
 import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonPrimary
@@ -90,31 +94,21 @@ import com.example.ui.theme.royalCinemaBackground
 
 @Composable
 fun AccessGateScreen(
-    isSignedIn: Boolean,
-    userEmail: String?,
-    isAdmin: Boolean,
-    isBanned: Boolean,
+    deviceCode: String,
     isExpired: Boolean,
     isRedeeming: Boolean,
     redeemError: String?,
     redeemSuccess: String?,
+    adminPinError: String?,
     publicConfig: AppPublicConfig,
-    onGoogleAuthSuccess: () -> Unit,
     onRedeemKey: (String) -> Unit,
-    onOpenAdmin: () -> Unit,
-    onSignOut: () -> Unit,
+    onSubmitAdminPin: (String) -> Unit,
+    onClearAdminPinError: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        runCatching { CredentialManager.create(context) }.getOrNull()
-    }
-
     var passwordInput by remember { mutableStateOf("") }
-    var isGoogleSigningIn by remember { mutableStateOf(false) }
-    var googleAuthError by remember { mutableStateOf<String?>(null) }
     var showTelegramSheet by remember { mutableStateOf(false) }
-    var showAdminHint by remember { mutableStateOf(false) }
+    var showAdminPinDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -122,7 +116,7 @@ fun AccessGateScreen(
             .royalCinemaBackground()
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        // Top Bar: subtle brand tag on left, Admin Panel icon on top-right corner
+        // Top Bar: device-lock status pill on left, Admin Panel shield icon on top-right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -132,48 +126,31 @@ fun AccessGateScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RoyalStatusPill(
-                text = if (isSignedIn) "SECURE CLOUD" else "ACCESS LOCKED",
-                accentColor = if (isSignedIn) EmeraldBright else GoldPrimary,
+                text = "DEVICE LOCKED",
+                accentColor = GoldPrimary,
             )
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isSignedIn) {
-                    IconButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("gate_sign_out_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = "Sign Out",
-                            tint = MutedGoldText,
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        if (isSignedIn && isAdmin) {
-                            onOpenAdmin()
-                        } else {
-                            showAdminHint = true
-                        }
-                    },
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(CrimsonContainer.copy(alpha = 0.85f))
-                        .border(1.2.dp, GoldPrimary.copy(alpha = 0.8f), CircleShape)
-                        .testTag("admin_panel_corner_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AdminPanelSettings,
-                        contentDescription = "Admin Panel",
-                        tint = GoldBright,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+            IconButton(
+                onClick = {
+                    onClearAdminPinError()
+                    showAdminPinDialog = true
+                },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(CrimsonContainer.copy(alpha = 0.88f))
+                    .border(1.2.dp, GoldPrimary.copy(alpha = 0.85f), CircleShape)
+                    .testTag("admin_panel_corner_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AdminPanelSettings,
+                    contentDescription = "Admin Panel",
+                    tint = GoldBright,
+                    modifier = Modifier.size(24.dp),
+                )
             }
         }
 
-        // Centered Logo + Password Entry Card
+        // Centered Logo + Device Code + Password Entry Card
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -182,8 +159,8 @@ fun AccessGateScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            TamimBrandLogo(size = 118.dp, showGlowRing = true)
-            Spacer(modifier = Modifier.height(18.dp))
+            TamimBrandLogo(size = 114.dp, showGlowRing = true)
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "TAMIM AUTO EDIT AI",
                 style = MaterialTheme.typography.displaySmall,
@@ -197,14 +174,14 @@ fun AccessGateScreen(
                 textAlign = TextAlign.Center,
                 color = MutedGoldText,
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             RoyalDividerAccent(modifier = Modifier.widthIn(max = 260.dp))
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Main Access Card
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = RoyalSurface.copy(alpha = 0.94f),
+                color = RoyalSurface.copy(alpha = 0.95f),
                 border = BorderStroke(
                     1.2.dp,
                     Brush.linearGradient(listOf(GoldPrimary, EmeraldPrimary, CrimsonPrimary)),
@@ -223,242 +200,215 @@ fun AccessGateScreen(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         Icon(
-                            imageVector = if (isBanned) Icons.Rounded.Block else Icons.Rounded.Lock,
+                            imageVector = Icons.Rounded.Lock,
                             contentDescription = null,
-                            tint = if (isBanned) CrimsonBright else GoldBright,
+                            tint = GoldBright,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (!isSignedIn) "Google দিয়ে যুক্ত হোন" else "Enter Access Password",
+                            text = "Enter Secret Password",
                             style = MaterialTheme.typography.titleLarge,
                             color = IvoryText,
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    if (!isSignedIn) {
-                        Text(
-                            text = "পাসওয়ার্ড ও মেয়াদ নিরাপদে যাচাই করতে প্রথমে আপনার Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।",
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            color = MutedGoldText,
-                        )
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Button(
-                            onClick = {
-                                googleAuthError = null
-                                isGoogleSigningIn = true
-                                onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = {
-                                        isGoogleSigningIn = false
-                                        onGoogleAuthSuccess()
-                                    },
-                                    onAuthError = { msg ->
-                                        isGoogleSigningIn = false
-                                        googleAuthError = msg
-                                    },
-                                    scope = scope,
-                                    onAuthCancelled = {
-                                        isGoogleSigningIn = false
-                                    },
-                                )
-                            },
-                            enabled = !isGoogleSigningIn,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldPrimary,
-                                contentColor = OnGoldDark,
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("google_sign_in_button"),
+                    // Unique Hardware-Bound Device Code Box
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF09130E),
+                        border = BorderStroke(1.dp, EmeraldBright.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            if (isGoogleSigningIn) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    color = OnGoldDark,
-                                    strokeWidth = 2.5.dp,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhoneAndroid,
+                                    contentDescription = null,
+                                    tint = EmeraldBright,
+                                    modifier = Modifier.size(16.dp),
                                 )
-                            } else {
-                                Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Sign in with Google",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "আপনার Device Code (শুধু এই ফোনের জন্য)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldBright,
                                 )
                             }
-                        }
-
-                        val visibleAuthError = googleAuthError ?: redeemError
-                        visibleAuthError?.let { err ->
-                            Spacer(modifier = Modifier.height(14.dp))
-                            InlineAlertBanner(text = err, isError = true)
-                        }
-                    } else {
-                        if (!userEmail.isNullOrBlank()) {
-                            Text(
-                                text = userEmail,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = EmeraldBright,
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                        }
-
-                        if (isBanned) {
-                            InlineAlertBanner(
-                                text = "আপনার অ্যাকাউন্ট অথবা পাসওয়ার্ড অ্যাডমিন কর্তৃক ব্যান করা হয়েছে (BANNED)। আনব্যানের জন্য টেলিগ্রামে যোগাযোগ করুন।",
-                                isError = true,
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                        } else if (isExpired) {
+                            Spacer(modifier = Modifier.height(6.dp))
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(CrimsonContainer)
-                                    .padding(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.TimerOff, contentDescription = null, tint = GoldBright)
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "আগের পাসওয়ার্ডের মেয়াদ শেষ হয়েছে। নতুন পাসওয়ার্ড দিন।",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = IvoryText,
+                                    text = deviceCode,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        color = GoldBright,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    modifier = Modifier.testTag("device_code_label"),
                                 )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                        }
-
-                        if (isAdmin) {
-                            OutlinedButton(
-                                onClick = onOpenAdmin,
-                                border = BorderStroke(1.2.dp, EmeraldBright),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = EmeraldContainer.copy(alpha = 0.55f),
-                                    contentColor = EmeraldBright,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("open_admin_banner_button"),
-                            ) {
-                                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Admin Verified • প্যানেল খুলুন")
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                        }
-
-                        OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = { passwordInput = it.uppercase().replace(" ", "") },
-                            label = { Text("পাসওয়ার্ড / Access Key") },
-                            placeholder = {
-                                Text(
-                                    text = "TAMIM-EDIT-1DAY-A7K9P",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MutedGoldText.copy(alpha = 0.5f),
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Key, contentDescription = null, tint = GoldPrimary)
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.labelMedium.copy(color = IvoryText),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (passwordInput.isNotBlank()) onRedeemKey(passwordInput)
-                                },
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = GoldBright,
-                                unfocusedBorderColor = RoyalSurfaceBorder,
-                                focusedLabelColor = GoldBright,
-                                unfocusedLabelColor = MutedGoldText,
-                                cursorColor = GoldBright,
-                                focusedContainerColor = EmeraldDeep.copy(alpha = 0.35f),
-                                unfocusedContainerColor = Color(0xFF09110D),
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("access_password_input"),
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Button(
-                            onClick = { onRedeemKey(passwordInput) },
-                            enabled = !isRedeeming && passwordInput.isNotBlank() && !isBanned,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldPrimary,
-                                contentColor = OnGoldDark,
-                                disabledContainerColor = GoldPrimary.copy(alpha = 0.35f),
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("unlock_studio_button"),
-                        ) {
-                            if (isRedeeming) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    color = OnGoldDark,
-                                    strokeWidth = 2.5.dp,
-                                )
-                            } else {
-                                Text(
-                                    text = "Unlock Studio • প্রবেশ করুন",
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(visible = redeemError != null) {
-                            redeemError?.let {
-                                Column {
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    InlineAlertBanner(text = it, isError = true)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IconButton(
+                                    onClick = {
+                                        copyTextToClipboard(
+                                            context,
+                                            deviceCode,
+                                            "Device Code কপি হয়েছে! টেলিগ্রামে পাঠান।",
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("copy_device_code_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy Device Code",
+                                        tint = GoldBright,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        sharePlainText(
+                                            context,
+                                            "TAMIM AUTO EDIT AI — আমার Device Code: $deviceCode\nআমাকে একটি অ্যাক্সেস পাসওয়ার্ড দিন।",
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("share_device_code_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = "Share Device Code",
+                                        tint = EmeraldBright,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                 }
                             }
                         }
-                        AnimatedVisibility(visible = redeemSuccess != null) {
-                            redeemSuccess?.let {
-                                Column {
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    InlineAlertBanner(text = it, isError = false)
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "ফরম্যাট: TAMIM-EDIT-(মেয়াদ যেমন 1DAY)-(র‍্যান্ডম কোড)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedGoldText,
-                            textAlign = TextAlign.Center,
-                        )
                     }
-                }
-            }
 
-            AnimatedVisibility(visible = showAdminHint) {
-                Column {
                     Spacer(modifier = Modifier.height(14.dp))
-                    InlineAlertBanner(
-                        text = "অ্যাডমিন প্যানেলে ঢুকতে আপনার অ্যাডমিন Google অ্যাকাউন্ট (tamimvhzh@gmail.com অথবা biddutsheikh500@gmail.com) দিয়ে সাইন-ইন করুন।",
-                        isError = false,
+
+                    if (isExpired) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CrimsonContainer)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.TimerOff, contentDescription = null, tint = GoldBright)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "আগের পাসওয়ার্ডের মেয়াদ শেষ হয়েছে। নতুন পাসওয়ার্ড দিন।",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = IvoryText,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it.uppercase().replace(" ", "") },
+                        label = { Text("পাসওয়ার্ড / Access Key") },
+                        placeholder = {
+                            Text(
+                                text = "TAMIM-EDIT-1DAY-A7K9P2M",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MutedGoldText.copy(alpha = 0.45f),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Key, contentDescription = null, tint = GoldPrimary)
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.labelMedium.copy(color = IvoryText),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (passwordInput.isNotBlank()) onRedeemKey(passwordInput)
+                            },
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = GoldBright,
+                            unfocusedBorderColor = RoyalSurfaceBorder,
+                            focusedLabelColor = GoldBright,
+                            unfocusedLabelColor = MutedGoldText,
+                            cursorColor = GoldBright,
+                            focusedContainerColor = EmeraldDeep.copy(alpha = 0.35f),
+                            unfocusedContainerColor = Color(0xFF09110D),
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("access_password_input"),
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = { onRedeemKey(passwordInput) },
+                        enabled = !isRedeeming && passwordInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldPrimary,
+                            contentColor = OnGoldDark,
+                            disabledContainerColor = GoldPrimary.copy(alpha = 0.35f),
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("unlock_studio_button"),
+                    ) {
+                        if (isRedeeming) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = OnGoldDark,
+                                strokeWidth = 2.5.dp,
+                            )
+                        } else {
+                            Text(
+                                text = "Unlock Studio • প্রবেশ করুন",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = redeemError != null) {
+                        redeemError?.let {
+                            Column {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                InlineAlertBanner(text = it, isError = true)
+                            }
+                        }
+                    }
+                    AnimatedVisibility(visible = redeemSuccess != null) {
+                        redeemSuccess?.let {
+                            Column {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                InlineAlertBanner(text = it, isError = false)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "এক পাসওয়ার্ড শুধু একবার এবং শুধু এই ফোনেই কাজ করবে। মেয়াদ শেষ না হওয়া পর্যন্ত আর পাসওয়ার্ড লাগবে না।",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedGoldText,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -468,8 +418,8 @@ fun AccessGateScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoyalStatusPill(text = "AI PHOTO", accentColor = EmeraldBright)
-                RoyalStatusPill(text = "AI VIDEO", accentColor = GoldPrimary)
+                RoyalStatusPill(text = "OFFLINE AI", accentColor = EmeraldBright)
+                RoyalStatusPill(text = "1-DEVICE LOCK", accentColor = GoldPrimary)
                 RoyalStatusPill(text = "CINEMA LUT", accentColor = CrimsonBright)
             }
         }
@@ -490,6 +440,115 @@ fun AccessGateScreen(
             onDismiss = { showTelegramSheet = false },
         )
     }
+
+    if (showAdminPinDialog) {
+        AdminPinDialog(
+            errorMessage = adminPinError,
+            onDismiss = {
+                showAdminPinDialog = false
+                onClearAdminPinError()
+            },
+            onSubmit = { pin ->
+                onSubmitAdminPin(pin)
+            },
+        )
+    }
+}
+
+@Composable
+fun AdminPinDialog(
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    var pinInput by remember { mutableStateOf("") }
+    var showPin by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RoyalSurface,
+        titleContentColor = GoldBright,
+        textContentColor = IvoryText,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.AdminPanelSettings,
+                contentDescription = null,
+                tint = GoldBright,
+            )
+        },
+        title = { Text("Admin Panel Login") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "অ্যাডমিন প্যানেল খুলতে আপনার গোপন Master PIN দিন।",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MutedGoldText,
+                )
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { pinInput = it.filter { ch -> ch.isLetterOrDigit() }.take(24) },
+                    label = { Text("Admin PIN") },
+                    singleLine = true,
+                    visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPin = !showPin }) {
+                            Icon(
+                                imageVector = if (showPin) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showPin) "Hide PIN" else "Show PIN",
+                                tint = MutedGoldText,
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (pinInput.isNotBlank()) onSubmit(pinInput)
+                        },
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = GoldBright,
+                        unfocusedBorderColor = RoyalSurfaceBorder,
+                        focusedLabelColor = GoldBright,
+                        unfocusedLabelColor = MutedGoldText,
+                        cursorColor = GoldBright,
+                        focusedTextColor = IvoryText,
+                        unfocusedTextColor = IvoryText,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_pin_input"),
+                )
+                errorMessage?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CrimsonBright,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(pinInput) },
+                enabled = pinInput.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GoldPrimary,
+                    contentColor = OnGoldDark,
+                ),
+                modifier = Modifier.testTag("admin_pin_submit_button"),
+            ) {
+                Text("Unlock")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MutedGoldText)
+            }
+        },
+    )
 }
 
 @Composable

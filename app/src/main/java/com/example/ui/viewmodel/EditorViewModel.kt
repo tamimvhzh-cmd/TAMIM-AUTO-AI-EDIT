@@ -8,11 +8,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiAnalysisEngine
 import com.example.ai.PhotoEditRecipe
+import com.example.ai.PhotoPreset
 import com.example.ai.VideoEditPlan
+import com.example.ai.VideoPreset
 import com.example.media.MediaEditEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +28,8 @@ data class PhotoEditorUiState(
     val originalBitmap: Bitmap? = null,
     val editedBitmap: Bitmap? = null,
     val recipe: PhotoEditRecipe? = null,
+    val baseAutoRecipe: PhotoEditRecipe? = null,
+    val activePresetId: String = "royal_auto",
     val isLoadingImage: Boolean = false,
     val isAnalyzing: Boolean = false,
     val isRendering: Boolean = false,
@@ -42,6 +46,7 @@ data class VideoEditorUiState(
     val height: Int = 0,
     val keyframes: List<Bitmap> = emptyList(),
     val plan: VideoEditPlan? = null,
+    val activePresetId: String = "auto",
     val isInspecting: Boolean = false,
     val isAnalyzing: Boolean = false,
     val isExporting: Boolean = false,
@@ -71,14 +76,15 @@ class EditorViewModel : ViewModel() {
         }
         viewModelScope.launch {
             try {
-                val bitmap = MediaEditEngine.loadOrientedBitmap(context.applicationContext, uri, maxDim = 1600)
+                val bitmap = MediaEditEngine.loadOrientedBitmap(context.applicationContext, uri, maxDim = 1800)
                 _photoState.update {
                     it.copy(
                         originalBitmap = bitmap,
                         editedBitmap = null,
                         recipe = null,
+                        baseAutoRecipe = null,
                         isLoadingImage = false,
-                        statusBanner = "ছবি প্রস্তুত — এখন 'Auto Edit with AI' ট্যাপ করুন।",
+                        statusBanner = "ছবি প্রস্তুত — এখন 'Auto Edit' ট্যাপ করুন (সম্পূর্ণ অফলাইন)।",
                     )
                 }
             } catch (e: CancellationException) {
@@ -102,22 +108,25 @@ class EditorViewModel : ViewModel() {
             it.copy(
                 isAnalyzing = true,
                 errorMessage = null,
-                statusBanner = "AI ছবির আলো, মুখ, ব্যাকগ্রাউন্ড ও কালার স্ক্যান করছে...",
+                statusBanner = "আলো, মুখ, ব্যাকগ্রাউন্ড ও কালার স্ক্যান হচ্ছে...",
                 savedUri = null,
             )
         }
         viewModelScope.launch {
             try {
-                val previewForAi = MediaEditEngine.downscaleForAi(original, maxDim = 768)
-                val recipe = aiEngine.analyzePhoto(previewForAi)
-                if (previewForAi != original) previewForAi.recycle()
+                val previewForAnalysis = MediaEditEngine.downscaleForAi(original, maxDim = 512)
+                val recipe = aiEngine.analyzePhoto(previewForAnalysis)
+                if (previewForAnalysis != original) previewForAnalysis.recycle()
+                delay(320L)
 
                 _photoState.update {
                     it.copy(
                         isAnalyzing = false,
                         isRendering = true,
                         recipe = recipe,
-                        statusBanner = "AI রেসিপি পাওয়া গেছে (${recipe.styleName}) — ছবি এডিট হচ্ছে...",
+                        baseAutoRecipe = recipe,
+                        activePresetId = "royal_auto",
+                        statusBanner = "রেসিপি তৈরি (${recipe.styleName}) — ছবি রেন্ডার হচ্ছে...",
                     )
                 }
 
@@ -129,28 +138,30 @@ class EditorViewModel : ViewModel() {
                         statusBanner = "অটো এডিট সম্পন্ন! Before/After স্লাইড করে দেখুন।",
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Photo AI analysis timed out", e)
-                _photoState.update {
-                    it.copy(
-                        isAnalyzing = false,
-                        isRendering = false,
-                        errorMessage = "AI সময়মতো উত্তর দিতে পারেনি (Timeout)। ইন্টারনেট চেক করে আবার চেষ্টা করুন।",
-                    )
-                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Photo AI analysis failed", e)
+                Log.e(TAG, "Photo analysis failed", e)
                 _photoState.update {
                     it.copy(
                         isAnalyzing = false,
                         isRendering = false,
-                        errorMessage = "AI অ্যানালাইসিস ব্যর্থ হয়েছে: ${e.localizedMessage ?: "Unknown error"}",
+                        errorMessage = "ছবি এডিট ব্যর্থ হয়েছে: ${e.localizedMessage ?: "Unknown error"}",
                     )
                 }
             }
         }
+    }
+
+    fun applyPhotoPreset(preset: PhotoPreset) {
+        val current = _photoState.value
+        val base = current.baseAutoRecipe ?: current.recipe ?: return
+        val original = current.originalBitmap ?: return
+        val updated = preset.transform(base)
+        _photoState.update {
+            it.copy(recipe = updated, activePresetId = preset.id, savedUri = null)
+        }
+        reRenderPhoto(original, updated)
     }
 
     fun tweakPhotoRecipe(transform: (PhotoEditRecipe) -> PhotoEditRecipe) {
@@ -159,12 +170,15 @@ class EditorViewModel : ViewModel() {
         val original = current.originalBitmap ?: return
         val updated = transform(recipe)
         _photoState.update { it.copy(recipe = updated, savedUri = null) }
+        reRenderPhoto(original, updated)
+    }
 
+    private fun reRenderPhoto(original: Bitmap, recipe: PhotoEditRecipe) {
         reRenderJob?.cancel()
         reRenderJob = viewModelScope.launch {
             _photoState.update { it.copy(isRendering = true) }
             try {
-                val rendered = MediaEditEngine.applyPhotoRecipe(original, updated)
+                val rendered = MediaEditEngine.applyPhotoRecipe(original, recipe)
                 _photoState.update { it.copy(editedBitmap = rendered, isRendering = false) }
             } catch (e: CancellationException) {
                 throw e
@@ -187,7 +201,7 @@ class EditorViewModel : ViewModel() {
                         it.copy(
                             isSaving = false,
                             savedUri = uri,
-                            statusBanner = "ছবি গ্যালারিতে সেভ হয়েছে! (Pictures/TamimAutoEditAI)",
+                            statusBanner = "ছবি HD কোয়ালিটিতে গ্যালারিতে সেভ হয়েছে! (Pictures/TamimAutoEditAI)",
                         )
                     }
                 }
@@ -248,7 +262,7 @@ class EditorViewModel : ViewModel() {
                 isAnalyzing = true,
                 errorMessage = null,
                 savedUri = null,
-                statusBanner = "AI ভিডিওর স্লো-মো, কাট পয়েন্ট ও সিনেমাটিক কালার তৈরি করছে...",
+                statusBanner = "ভিডিওর স্লো-মো, কাট পয়েন্ট ও সিনেমাটিক কালার তৈরি হচ্ছে...",
             )
         }
         viewModelScope.launch {
@@ -259,32 +273,54 @@ class EditorViewModel : ViewModel() {
                     width = state.width,
                     height = state.height,
                 )
+                delay(320L)
                 _videoState.update {
                     it.copy(
                         plan = plan,
+                        activePresetId = "auto",
                         isAnalyzing = false,
-                        statusBanner = "AI ভিডিও এডিট প্ল্যান প্রস্তুত (${plan.styleName})!",
-                    )
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Video AI analysis timed out", e)
-                _videoState.update {
-                    it.copy(
-                        isAnalyzing = false,
-                        errorMessage = "AI ভিডিও অ্যানালাইসিস টাইমআউট হয়েছে। আবার চেষ্টা করুন।",
+                        statusBanner = "ভিডিও এডিট প্ল্যান প্রস্তুত (${plan.styleName})!",
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Video AI analysis failed", e)
+                Log.e(TAG, "Video analysis failed", e)
                 _videoState.update {
                     it.copy(
                         isAnalyzing = false,
-                        errorMessage = "ভিডিও AI অ্যানালাইসিস ব্যর্থ: ${e.localizedMessage ?: "Unknown error"}",
+                        errorMessage = "ভিডিও বিশ্লেষণ ব্যর্থ: ${e.localizedMessage ?: "Unknown error"}",
                     )
                 }
             }
+        }
+    }
+
+    fun applyVideoPreset(preset: VideoPreset) {
+        val currentPlan = _videoState.value.plan ?: return
+        _videoState.update {
+            it.copy(
+                activePresetId = preset.id,
+                savedUri = null,
+                plan = currentPlan.copy(
+                    styleName = preset.styleName,
+                    brightness = preset.brightness,
+                    contrast = preset.contrast,
+                    saturation = preset.saturation,
+                    warmth = preset.warmth,
+                    fade = preset.fade,
+                ),
+            )
+        }
+    }
+
+    fun setVideoSpeed(speed: Float) {
+        val currentPlan = _videoState.value.plan ?: return
+        _videoState.update {
+            it.copy(
+                savedUri = null,
+                plan = currentPlan.copy(suggestedGlobalSpeed = speed.coerceIn(0.5f, 1.5f)),
+            )
         }
     }
 

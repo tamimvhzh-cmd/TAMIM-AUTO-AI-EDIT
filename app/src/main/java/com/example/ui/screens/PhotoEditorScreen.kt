@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,6 +68,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.ai.EditPresets
+import com.example.ai.PhotoPreset
 import com.example.ui.components.GoldenAiScanOverlay
 import com.example.ui.components.RoyalStatusPill
 import com.example.ui.theme.CrimsonBright
@@ -88,6 +94,7 @@ fun PhotoEditorScreen(
     onSelectPhoto: (android.net.Uri) -> Unit,
     onRunAutoEdit: () -> Unit,
     onSavePhoto: () -> Unit,
+    onSelectPreset: (PhotoPreset) -> Unit,
     onAdjustFaceLift: (Float) -> Unit,
     onAdjustBlur: (Float) -> Unit,
     onAdjustContrast: (Float) -> Unit,
@@ -274,8 +281,38 @@ fun PhotoEditorScreen(
             }
         }
 
-        // Save to Gallery Button
+        // Style Preset Chips & Save to Gallery Button
         if (state.editedBitmap != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EditPresets.photoPresets.forEach { preset ->
+                        val selected = state.activePresetId == preset.id
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectPreset(preset) },
+                            label = { Text(preset.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = GoldPrimary,
+                                selectedLabelColor = OnGoldDark,
+                                containerColor = RoyalSurface,
+                                labelColor = MutedGoldText,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = RoyalSurfaceBorder,
+                                selectedBorderColor = GoldBright,
+                            ),
+                            modifier = Modifier.testTag("photo_preset_${preset.id}"),
+                        )
+                    }
+                }
+            }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -2,30 +2,9 @@ package com.example.core
 
 import android.content.Context
 import android.util.Log
-import com.google.firebase.FirebaseApp
 
-private const val TAG = "StartupSafety"
 private const val CRASH_PREFS = "tamim_startup_diagnostics"
 private const val KEY_LAST_CRASH = "last_crash_trace"
-
-/**
- * Safely checks whether FirebaseApp is initialized (or can initialize from google-services.json).
- * Never throws if the APK was built without google-services.json.
- */
-fun isFirebaseReady(context: Context): Boolean {
-    return try {
-        val appContext = context.applicationContext
-        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
-            true
-        } else {
-            FirebaseApp.initializeApp(appContext) != null &&
-                FirebaseApp.getApps(appContext).isNotEmpty()
-        }
-    } catch (t: Throwable) {
-        Log.e(TAG, "Firebase initialization unavailable", t)
-        false
-    }
-}
 
 /**
  * Records the latest uncaught exception so the next launch can display a readable error summary
