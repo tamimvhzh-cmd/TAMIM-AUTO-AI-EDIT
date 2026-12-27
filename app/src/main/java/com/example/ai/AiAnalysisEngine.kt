@@ -74,13 +74,13 @@ object EditPresets {
             base.copy(
                 styleName = "DSLR Sky & Green",
                 brightness = base.brightness.coerceIn(-0.04f, 0.12f),
-                contrast = max(base.contrast, 1.14f).coerceAtMost(1.22f),
-                saturation = base.saturation.coerceIn(1.02f, 1.12f),
-                warmth = -0.05f,
+                contrast = max(base.contrast, 1.10f).coerceAtMost(1.18f),
+                saturation = base.saturation.coerceIn(1.02f, 1.10f),
+                warmth = -0.03f,
                 faceLift = base.faceLift.coerceIn(0.08f, 0.22f),
-                backgroundBlur = max(base.backgroundBlur, 0.78f),
-                sharpness = max(base.sharpness, 0.72f),
-                vignette = 0.08f,
+                backgroundBlur = base.backgroundBlur.coerceAtLeast(0.58f),
+                sharpness = base.sharpness.coerceAtLeast(0.56f),
+                vignette = 0.06f,
             )
         },
         PhotoPreset("clean_hd", "Clean HD") { base ->
@@ -312,15 +312,15 @@ class AiAnalysisEngine {
             else -> 0.04f
         }.coerceIn(0.0f, 0.38f)
 
-        // Deep smooth DSLR background bokeh when ML Kit person cutout succeeded
+        // Silky optical DSLR background bokeh when ML Kit person cutout succeeded
         val backgroundBlur = when {
-            hasPersonCutout && stats.outerEdgeEnergy > 0.05f -> 0.80f
-            hasPersonCutout -> 0.72f
+            hasPersonCutout && stats.outerEdgeEnergy > 0.05f -> 0.62f
+            hasPersonCutout -> 0.54f
             else -> 0.0f
         }.coerceIn(0.0f, 1.0f)
 
-        val sharpness = (if (stats.stdLum < 0.24f) 0.76f else 0.68f).coerceIn(0.0f, 1.0f)
-        val vignette = if (hasPersonCutout) 0.08f else 0.06f
+        val sharpness = (if (stats.stdLum < 0.24f) 0.62f else 0.54f).coerceIn(0.0f, 1.0f)
+        val vignette = if (hasPersonCutout) 0.06f else 0.04f
         val styleName = if (hasPersonCutout) "DSLR Sky & Green" else "Sky & Green Crisp HD"
 
         val steps = buildList {

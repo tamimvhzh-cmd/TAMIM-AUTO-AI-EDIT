@@ -61,8 +61,8 @@ object PersonSegmentationHelper {
             var personCount = 0
             for (i in 0 until (mw * mh)) {
                 val conf = buffer.float.coerceIn(0f, 1f)
-                // Smooth S-curve threshold: keeps hair/face/shoulders solid while cleanly cutting background
-                val alphaF = smoothStep(0.32f, 0.72f, conf)
+                // Tight smooth S-curve threshold: keeps hair/face/shoulders solid without sky halo fringe
+                val alphaF = smoothStep(0.42f, 0.72f, conf)
                 if (alphaF >= 0.5f) personCount++
                 val a = (alphaF * 255f).roundToInt().coerceIn(0, 255)
                 pixels[i] = Color.argb(a, 255, 255, 255)
