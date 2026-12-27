@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -116,46 +117,12 @@ fun AccessGateScreen(
             .royalCinemaBackground()
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        // Top Bar: device-lock status pill on left, Admin Panel shield icon on top-right
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RoyalStatusPill(
-                text = "DEVICE LOCKED",
-                accentColor = GoldPrimary,
-            )
-
-            IconButton(
-                onClick = {
-                    onClearAdminPinError()
-                    showAdminPinDialog = true
-                },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(CrimsonContainer.copy(alpha = 0.88f))
-                    .border(1.2.dp, GoldPrimary.copy(alpha = 0.85f), CircleShape)
-                    .testTag("admin_panel_corner_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AdminPanelSettings,
-                    contentDescription = "Admin Panel",
-                    tint = GoldBright,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        }
-
-        // Centered Logo + Device Code + Password Entry Card
+        // Centered Logo + Device Code + Password Entry Card (drawn first so overlay controls stay clickable)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 72.dp),
+                .padding(start = 22.dp, end = 22.dp, top = 76.dp, bottom = 108.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -421,6 +388,54 @@ fun AccessGateScreen(
                 RoyalStatusPill(text = "OFFLINE AI", accentColor = EmeraldBright)
                 RoyalStatusPill(text = "1-DEVICE LOCK", accentColor = GoldPrimary)
                 RoyalStatusPill(text = "CINEMA LUT", accentColor = CrimsonBright)
+            }
+        }
+
+        // Top Bar rendered AFTER scrollable Column so the Admin button always receives touches
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoyalStatusPill(
+                text = "DEVICE LOCKED",
+                accentColor = GoldPrimary,
+            )
+
+            Surface(
+                onClick = {
+                    onClearAdminPinError()
+                    showAdminPinDialog = true
+                },
+                shape = RoundedCornerShape(50),
+                color = CrimsonContainer.copy(alpha = 0.94f),
+                border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.9f)),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("admin_panel_corner_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AdminPanelSettings,
+                        contentDescription = "Admin Panel",
+                        tint = GoldBright,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = "Admin",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = GoldBright,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
 
