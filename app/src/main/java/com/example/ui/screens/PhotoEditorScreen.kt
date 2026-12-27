@@ -97,6 +97,7 @@ fun PhotoEditorScreen(
     onSelectPreset: (PhotoPreset) -> Unit,
     onAdjustFaceLift: (Float) -> Unit,
     onAdjustBlur: (Float) -> Unit,
+    onAdjustSharpness: (Float) -> Unit,
     onAdjustContrast: (Float) -> Unit,
     onAdjustWarmth: (Float) -> Unit,
     onAdjustSaturation: (Float) -> Unit,
@@ -109,14 +110,32 @@ fun PhotoEditorScreen(
         if (uri != null) onSelectPhoto(uri)
     }
 
-    var splitFraction by remember { mutableFloatStateOf(0.55f) }
+    var splitFraction by remember { mutableFloatStateOf(0.50f) }
     var showFineTune by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Clean BEFORE / AFTER strip outside the image so it never covers face or watermark
+        if (state.editedBitmap != null) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoyalStatusPill(text = "◀ BEFORE", accentColor = MutedGoldText)
+                    RoyalStatusPill(
+                        text = if (state.hasPersonCutout) "AI CUTOUT BOKEH" else "CRISP HD",
+                        accentColor = GoldPrimary,
+                    )
+                    RoyalStatusPill(text = "AFTER ▶", accentColor = EmeraldBright)
+                }
+            }
+        }
+
         // Canvas / Preview Area
         item {
             Surface(
@@ -217,7 +236,7 @@ fun PhotoEditorScreen(
             }
         }
 
-        // Action Row
+        // Action Row (single-line, zero wrapping)
         if (state.originalBitmap != null) {
             item {
                 Row(
@@ -231,14 +250,15 @@ fun PhotoEditorScreen(
                             )
                         },
                         border = BorderStroke(1.dp, RoyalSurfaceBorder),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
-                            .height(52.dp)
-                            .weight(0.9f)
+                            .height(50.dp)
+                            .weight(1f)
                             .testTag("change_photo_button"),
                     ) {
                         Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, tint = IvoryText, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Change", color = IvoryText)
+                        Text("Change", color = IvoryText, maxLines = 1, softWrap = false)
                     }
 
                     Button(
@@ -249,14 +269,19 @@ fun PhotoEditorScreen(
                             contentColor = OnGoldDark,
                         ),
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
-                            .height(52.dp)
-                            .weight(1.45f)
+                            .height(50.dp)
+                            .weight(1.4f)
                             .testTag("auto_edit_photo_button"),
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (state.editedBitmap == null) "AI Auto Edit" else "Re-Analyze AI")
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (state.editedBitmap == null) "AI Auto Edit" else "Re-Edit AI",
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -326,9 +351,10 @@ fun PhotoEditorScreen(
                             contentColor = IvoryText,
                         ),
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
-                            .weight(1.5f)
-                            .height(52.dp)
+                            .weight(1.45f)
+                            .height(50.dp)
                             .testTag("save_photo_button"),
                     ) {
                         if (state.isSaving) {
@@ -337,23 +363,29 @@ fun PhotoEditorScreen(
                             Icon(
                                 if (state.savedUri != null) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
                                 contentDescription = null,
+                                modifier = Modifier.size(18.dp),
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (state.savedUri != null) "Saved in Gallery!" else "Download HD Photo")
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (state.savedUri != null) "Saved!" else "Save HD Photo",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
 
                     OutlinedButton(
                         onClick = { showFineTune = !showFineTune },
                         border = BorderStroke(1.dp, GoldPrimary),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
-                            .weight(0.85f)
-                            .height(52.dp)
+                            .weight(0.95f)
+                            .height(50.dp)
                             .testTag("toggle_photo_tune_button"),
                     ) {
                         Icon(Icons.Rounded.Tune, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Tune", color = GoldBright)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tune", color = GoldBright, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -373,13 +405,16 @@ fun PhotoEditorScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Fine-Tune Adjustments • কাস্টম অ্যাডজাস্ট", color = GoldBright, style = MaterialTheme.typography.titleSmall)
-                            EditSlider("Face Lift (মুখ উজ্জ্বল)", recipe.faceLift, 0f..0.65f, onAdjustFaceLift)
-                            EditSlider("Background Blur (বোকেহ)", recipe.backgroundBlur, 0f..1f, onAdjustBlur)
-                            EditSlider("Contrast (কনট্রাস্ট)", recipe.contrast, 0.85f..1.45f, onAdjustContrast)
-                            EditSlider("Saturation (রঙ)", recipe.saturation, 0.70f..1.55f, onAdjustSaturation)
-                            EditSlider("Warmth (ওয়ার্মথ)", recipe.warmth, -0.35f..0.45f, onAdjustWarmth)
-                            EditSlider("Vignette (ভিনেট)", recipe.vignette, 0f..0.75f, onAdjustVignette)
+                            Text("Fine-Tune • কাস্টম অ্যাডজাস্ট", color = GoldBright, style = MaterialTheme.typography.titleSmall)
+                            if (state.hasPersonCutout) {
+                                EditSlider("Background Blur (ব্যাকগ্রাউন্ড ব্লার)", recipe.backgroundBlur, 0f..1f, onAdjustBlur)
+                            }
+                            EditSlider("Clarity / Sharpness (HD ক্লিয়ার)", recipe.sharpness, 0f..1f, onAdjustSharpness)
+                            EditSlider("Face Light (মুখের আলো)", recipe.faceLift, 0f..0.45f, onAdjustFaceLift)
+                            EditSlider("Contrast (কনট্রাস্ট)", recipe.contrast, 0.90f..1.32f, onAdjustContrast)
+                            EditSlider("Saturation (রঙ)", recipe.saturation, 0.80f..1.35f, onAdjustSaturation)
+                            EditSlider("Warmth (ওয়ার্মথ / লালচে কমান)", recipe.warmth, -0.18f..0.18f, onAdjustWarmth)
+                            EditSlider("Vignette (ভিনেট)", recipe.vignette, 0f..0.60f, onAdjustVignette)
                         }
                     }
                 }
@@ -496,17 +531,6 @@ private fun BeforeAfterPhotoView(
                 center = Offset(splitX, size.height / 2f),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f),
             )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            RoyalStatusPill(text = "BEFORE", accentColor = MutedGoldText)
-            RoyalStatusPill(text = "AI AFTER", accentColor = EmeraldBright)
         }
     }
 }

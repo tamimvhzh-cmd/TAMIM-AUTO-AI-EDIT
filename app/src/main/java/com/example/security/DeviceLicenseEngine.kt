@@ -23,7 +23,8 @@ object DeviceLicenseEngine {
     const val INITIAL_ADMIN_PIN_SALT_HEX = "b91cfcd4f21223da632bcf50978908af"
     const val INITIAL_ADMIN_PIN_HASH_HEX = "1665dbbf12781a0183d79b51271f8c140e04fd419d688f1ad0a76317944b49db"
 
-    val ACCESS_KEY_REGEX = Regex("^TAMIM-EDIT-(\\d{1,3})DAY-([A-Z2-9]{7})$")
+    const val LIFETIME_DAYS = 0
+    val ACCESS_KEY_REGEX = Regex("^TAMIM-EDIT-(\\d{1,3}DAY|LIFE)-([A-Z2-9]{7})$")
     val DEVICE_CODE_REGEX = Regex("^TM-[A-Z2-9]{4}-[A-Z2-9]{4}$")
 
     private val secureRandom = SecureRandom()
@@ -83,27 +84,36 @@ object DeviceLicenseEngine {
         require(DEVICE_CODE_REGEX.matches(normalizedDevice)) {
             "সঠিক Device Code দিন (উদাহরণ: TM-8K2P-4N9X)।"
         }
-        val safeDays = durationDays.coerceIn(1, 365)
+        val safeDays = if (durationDays <= 0) LIFETIME_DAYS else durationDays.coerceIn(1, 365)
+        val termTag = if (safeDays == LIFETIME_DAYS) "LIFE" else "${safeDays}DAY"
         val nonce = buildString(2) {
             repeat(2) {
                 append(ALPHABET[secureRandom.nextInt(ALPHABET.length)])
             }
         }
         val signature = computeKeySignature(normalizedDevice, safeDays, nonce)
-        return "TAMIM-EDIT-${safeDays}DAY-$nonce$signature"
+        return "TAMIM-EDIT-$termTag-$nonce$signature"
     }
 
     data class VerifiedKeyInfo(
         val keyCode: String,
-        val durationDays: Int,
+        val durationDays: Int, // 0 == LIFETIME
         val keyHash: String,
-    )
+    ) {
+        val isLifetime: Boolean get() = durationDays == LIFETIME_DAYS
+    }
 
     fun parseAndVerifyKeyForDevice(rawInput: String, thisDeviceCode: String): VerifiedKeyInfo? {
         val code = rawInput.trim().uppercase().replace(" ", "")
         val match = ACCESS_KEY_REGEX.matchEntire(code) ?: return null
-        val durationDays = match.groupValues[1].toIntOrNull() ?: return null
-        if (durationDays !in 1..365) return null
+        val termToken = match.groupValues[1]
+        val durationDays = if (termToken == "LIFE") {
+            LIFETIME_DAYS
+        } else {
+            val parsed = termToken.removeSuffix("DAY").toIntOrNull() ?: return null
+            if (parsed !in 1..365) return null
+            parsed
+        }
         val suffix = match.groupValues[2]
         val nonce = suffix.substring(0, 2)
         val providedSig = suffix.substring(2, 7)

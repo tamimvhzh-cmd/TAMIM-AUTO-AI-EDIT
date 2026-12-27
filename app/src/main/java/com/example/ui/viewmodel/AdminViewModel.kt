@@ -48,7 +48,8 @@ class AdminViewModel(
             repository.createDeviceLockedKey(targetDeviceCode, durationDays, note)
                 .onSuccess { entity ->
                     _lastGeneratedKey.value = entity
-                    _feedbackMessage.value = "ডিভাইস-লকড পাসওয়ার্ড তৈরি হয়েছে! (${entity.durationDays} দিন)"
+                    val termLabel = if (entity.durationDays == 0) "Lifetime • স্থায়ী" else "${entity.durationDays} দিন"
+                    _feedbackMessage.value = "ডিভাইস-লকড পাসওয়ার্ড তৈরি হয়েছে! ($termLabel)"
                 }
                 .onFailure { error ->
                     _feedbackMessage.value = error.message ?: "পাসওয়ার্ড তৈরি করা যায়নি।"

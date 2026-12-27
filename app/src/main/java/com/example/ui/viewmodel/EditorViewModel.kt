@@ -12,6 +12,7 @@ import com.example.ai.PhotoPreset
 import com.example.ai.VideoEditPlan
 import com.example.ai.VideoPreset
 import com.example.media.MediaEditEngine
+import com.example.media.PersonSegmentationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,9 +28,10 @@ data class PhotoEditorUiState(
     val sourceUri: Uri? = null,
     val originalBitmap: Bitmap? = null,
     val editedBitmap: Bitmap? = null,
+    val hasPersonCutout: Boolean = false,
     val recipe: PhotoEditRecipe? = null,
     val baseAutoRecipe: PhotoEditRecipe? = null,
-    val activePresetId: String = "royal_auto",
+    val activePresetId: String = "clean_hd",
     val isLoadingImage: Boolean = false,
     val isAnalyzing: Boolean = false,
     val isRendering: Boolean = false,
@@ -61,6 +63,7 @@ class EditorViewModel : ViewModel() {
     private val aiEngine = AiAnalysisEngine()
     private var reRenderJob: Job? = null
     private var videoExportJob: Job? = null
+    private var cachedPersonMask: Bitmap? = null
 
     private val _photoState = MutableStateFlow(PhotoEditorUiState())
     val photoState: StateFlow<PhotoEditorUiState> = _photoState.asStateFlow()
@@ -71,20 +74,24 @@ class EditorViewModel : ViewModel() {
     // --- PHOTO AUTO-EDIT ---
 
     fun selectPhoto(context: Context, uri: Uri) {
+        reRenderJob?.cancel()
+        cachedPersonMask?.recycle()
+        cachedPersonMask = null
         _photoState.update {
             PhotoEditorUiState(sourceUri = uri, isLoadingImage = true)
         }
         viewModelScope.launch {
             try {
-                val bitmap = MediaEditEngine.loadOrientedBitmap(context.applicationContext, uri, maxDim = 1800)
+                val bitmap = MediaEditEngine.loadOrientedBitmap(context.applicationContext, uri, maxDim = 1600)
                 _photoState.update {
                     it.copy(
                         originalBitmap = bitmap,
                         editedBitmap = null,
+                        hasPersonCutout = false,
                         recipe = null,
                         baseAutoRecipe = null,
                         isLoadingImage = false,
-                        statusBanner = "ছবি প্রস্তুত — এখন 'Auto Edit' ট্যাপ করুন (সম্পূর্ণ অফলাইন)।",
+                        statusBanner = "ছবি প্রস্তুত — এখন 'AI Auto Edit' ট্যাপ করুন।",
                     )
                 }
             } catch (e: CancellationException) {
@@ -108,34 +115,44 @@ class EditorViewModel : ViewModel() {
             it.copy(
                 isAnalyzing = true,
                 errorMessage = null,
-                statusBanner = "আলো, মুখ, ব্যাকগ্রাউন্ড ও কালার স্ক্যান হচ্ছে...",
+                statusBanner = "ML Kit দিয়ে মানুষ ও ব্যাকগ্রাউন্ড আলাদা করা হচ্ছে...",
                 savedUri = null,
             )
         }
         viewModelScope.launch {
             try {
+                // Detect real pixel-accurate person cutout once and cache it for instant preset/slider tweaks
+                val mask = cachedPersonMask ?: PersonSegmentationHelper.detectPersonMask(original)?.alphaMask?.also {
+                    cachedPersonMask = it
+                }
+                val hasCutout = mask != null
+
                 val previewForAnalysis = MediaEditEngine.downscaleForAi(original, maxDim = 512)
-                val recipe = aiEngine.analyzePhoto(previewForAnalysis)
+                val recipe = aiEngine.analyzePhoto(previewForAnalysis, hasPersonCutout = hasCutout)
                 if (previewForAnalysis != original) previewForAnalysis.recycle()
-                delay(320L)
 
                 _photoState.update {
                     it.copy(
                         isAnalyzing = false,
                         isRendering = true,
+                        hasPersonCutout = hasCutout,
                         recipe = recipe,
                         baseAutoRecipe = recipe,
-                        activePresetId = "royal_auto",
-                        statusBanner = "রেসিপি তৈরি (${recipe.styleName}) — ছবি রেন্ডার হচ্ছে...",
+                        activePresetId = "clean_hd",
+                        statusBanner = if (hasCutout) {
+                            "ব্যাকগ্রাউন্ড কাটআউট সম্পন্ন — DSLR বোকেহ ও ক্লিন HD রেন্ডার হচ্ছে..."
+                        } else {
+                            "ক্লিন HD ও শার্পনেস রেন্ডার হচ্ছে..."
+                        },
                     )
                 }
 
-                val edited = MediaEditEngine.applyPhotoRecipe(original, recipe)
+                val edited = MediaEditEngine.applyPhotoRecipe(original, recipe, mask)
                 _photoState.update {
                     it.copy(
                         editedBitmap = edited,
                         isRendering = false,
-                        statusBanner = "অটো এডিট সম্পন্ন! Before/After স্লাইড করে দেখুন।",
+                        statusBanner = "অটো এডিট সম্পন্ন! Clean HD, Portrait Glow অথবা Vibrant Cinema বেছে নিন।",
                     )
                 }
             } catch (e: CancellationException) {
@@ -157,7 +174,8 @@ class EditorViewModel : ViewModel() {
         val current = _photoState.value
         val base = current.baseAutoRecipe ?: current.recipe ?: return
         val original = current.originalBitmap ?: return
-        val updated = preset.transform(base)
+        val rawUpdated = preset.transform(base)
+        val updated = if (current.hasPersonCutout) rawUpdated else rawUpdated.copy(backgroundBlur = 0f)
         _photoState.update {
             it.copy(recipe = updated, activePresetId = preset.id, savedUri = null)
         }
@@ -176,9 +194,10 @@ class EditorViewModel : ViewModel() {
     private fun reRenderPhoto(original: Bitmap, recipe: PhotoEditRecipe) {
         reRenderJob?.cancel()
         reRenderJob = viewModelScope.launch {
+            delay(80L) // Smooth debounce while dragging sliders
             _photoState.update { it.copy(isRendering = true) }
             try {
-                val rendered = MediaEditEngine.applyPhotoRecipe(original, recipe)
+                val rendered = MediaEditEngine.applyPhotoRecipe(original, recipe, cachedPersonMask)
                 _photoState.update { it.copy(editedBitmap = rendered, isRendering = false) }
             } catch (e: CancellationException) {
                 throw e
@@ -188,6 +207,12 @@ class EditorViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        cachedPersonMask?.recycle()
+        cachedPersonMask = null
     }
 
     fun saveEditedPhoto(context: Context) {

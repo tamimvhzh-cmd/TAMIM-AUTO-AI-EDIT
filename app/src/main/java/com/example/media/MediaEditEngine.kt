@@ -109,149 +109,220 @@ object MediaEditEngine {
     }
 
     /**
-     * Real on-device Photo Auto-Edit Pipeline:
-     * 1) ColorMatrix pass (exposure/brightness, contrast, saturation, warmth)
-     * 2) Feathered portrait-safe background blur (DSLR bokeh)
-     * 3) Face/subject brightening glow lift
-     * 4) Crispness sharpening accent & cinematic edge vignette
+     * Pro Offline Photo Auto-Edit Pipeline:
+     * 1) Pixel-accurate ML Kit person cutout separates subject (sharp) from entire background (creamy DSLR bokeh)
+     * 2) Neutral skin-safe color matrix (zero reddish/orange wash)
+     * 3) Gentle neutral subject exposure lift (optional Portrait Glow)
+     * 4) True pixel-level Unsharp Mask clarity pass (eyes, hair, eyebrows & fabric become crisp HD!)
+     * 5) Clean subtle edge vignette
      */
-    suspend fun applyPhotoRecipe(source: Bitmap, recipe: PhotoEditRecipe): Bitmap =
-        withContext(Dispatchers.Default) {
-            val w = source.width
-            val h = source.height
+    suspend fun applyPhotoRecipe(
+        source: Bitmap,
+        recipe: PhotoEditRecipe,
+        personMask: Bitmap? = null,
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val w = source.width
+        val h = source.height
+        val colorFilter = ColorMatrixColorFilter(buildColorMatrix(recipe))
+
+        // Step 1: Graded sharp foreground source
+        val gradedSharp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(gradedSharp).drawBitmap(
+            source,
+            0f,
+            0f,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                this.colorFilter = colorFilter
+            },
+        )
+
+        // Step 2: True Unsharp Mask Clarity Pass on sharp subject/frame
+        val clarifiedSharp = if (recipe.sharpness > 0.05f) {
+            applyUnsharpMask(gradedSharp, amount = recipe.sharpness * 1.15f).also {
+                if (it != gradedSharp) gradedSharp.recycle()
+            }
+        } else {
+            gradedSharp
+        }
+
+        // Step 3: Subtle neutral exposure lift ONLY on the subject (no orange/red glow!)
+        if (recipe.faceLift > 0.03f) {
+            val liftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                val liftAmount = (recipe.faceLift * 0.22f).coerceIn(0f, 0.14f)
+                this.colorFilter = ColorMatrixColorFilter(
+                    ColorMatrix(
+                        floatArrayOf(
+                            1f + liftAmount, 0f, 0f, 0f, liftAmount * 14f,
+                            0f, 1f + liftAmount, 0f, 0f, liftAmount * 14f,
+                            0f, 0f, 1f + liftAmount, 0f, liftAmount * 15f,
+                            0f, 0f, 0f, 1f, 0f,
+                        ),
+                    ),
+                )
+            }
+            if (personMask != null && !personMask.isRecycled) {
+                // Apply neutral lift strictly inside the detected person silhouette
+                val lifted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val lc = Canvas(lifted)
+                lc.drawBitmap(clarifiedSharp, 0f, 0f, liftPaint)
+                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                }
+                lc.drawBitmap(personMask, 0f, 0f, maskPaint)
+                Canvas(clarifiedSharp).drawBitmap(lifted, 0f, 0f, null)
+                lifted.recycle()
+            } else {
+                // Mild center-soft neutral lift when no person mask is available
+                val lifted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val lc = Canvas(lifted)
+                lc.drawBitmap(clarifiedSharp, 0f, 0f, liftPaint)
+                val softMask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                    shader = RadialGradient(
+                        w / 2f,
+                        h * 0.45f,
+                        max(w, h) * 0.55f,
+                        intArrayOf(Color.WHITE, Color.argb(140, 255, 255, 255), Color.TRANSPARENT),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                lc.drawRect(0f, 0f, w.toFloat(), h.toFloat(), softMask)
+                Canvas(clarifiedSharp).drawBitmap(lifted, 0f, 0f, null)
+                lifted.recycle()
+            }
+        }
+
+        // Step 4: Composite real ML Kit DSLR background blur behind sharp person cutout
+        val output: Bitmap = if (personMask != null && !personMask.isRecycled && recipe.backgroundBlur > 0.04f) {
             val base = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(base)
 
-            // 1. Background blur layer (downsampled blur for high speed & creamy bokeh)
-            if (recipe.backgroundBlur > 0.04f) {
-                val blurScale = (0.18f - recipe.backgroundBlur * 0.09f).coerceIn(0.06f, 0.20f)
-                val sw = (w * blurScale).roundToInt().coerceAtLeast(16)
-                val sh = (h * blurScale).roundToInt().coerceAtLeast(16)
-                val tiny = Bitmap.createScaledBitmap(source, sw, sh, true)
-                val blurredTiny = fastBoxBlur(tiny, radius = (2 + (recipe.backgroundBlur * 6).roundToInt()).coerceIn(2, 9))
-                val blurredFull = Bitmap.createScaledBitmap(blurredTiny, w, h, true)
-                if (tiny != blurredTiny) tiny.recycle()
-                blurredTiny.recycle()
+            // Higher-resolution smooth bokeh pass (eliminates blocky pixelation)
+            val blurScale = (0.32f - recipe.backgroundBlur * 0.19f).coerceIn(0.11f, 0.34f)
+            val sw = (w * blurScale).roundToInt().coerceAtLeast(32)
+            val sh = (h * blurScale).roundToInt().coerceAtLeast(32)
+            val small = Bitmap.createScaledBitmap(source, sw, sh, true)
+            val radius = (2 + (recipe.backgroundBlur * 7f).roundToInt()).coerceIn(2, 10)
+            val blurredSmall = fastBoxBlur(small, radius = radius)
+            if (small != blurredSmall) small.recycle()
+            val blurredFull = Bitmap.createScaledBitmap(blurredSmall, w, h, true)
+            blurredSmall.recycle()
 
-                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = ColorMatrixColorFilter(buildColorMatrix(recipe))
-                }
-                canvas.drawBitmap(blurredFull, 0f, 0f, bgPaint)
-                blurredFull.recycle()
-
-                // Subject sharp mask blended seamlessly over bokeh background
-                val subjectLayer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                val subCanvas = Canvas(subjectLayer)
-                val sharpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = ColorMatrixColorFilter(buildColorMatrix(recipe))
-                }
-                subCanvas.drawBitmap(source, 0f, 0f, sharpPaint)
-
-                val cx = w * recipe.faceCenterX
-                val cy = h * recipe.faceCenterY
-                val radius = max(w, h) * recipe.subjectRadius
-                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-                    shader = RadialGradient(
-                        cx,
-                        cy,
-                        radius.coerceAtLeast(40f),
-                        intArrayOf(
-                            Color.WHITE,
-                            Color.WHITE,
-                            Color.argb(110, 255, 255, 255),
-                            Color.TRANSPARENT,
-                        ),
-                        floatArrayOf(0f, 0.52f, 0.78f, 1f),
-                        Shader.TileMode.CLAMP,
-                    )
-                }
-                subCanvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), maskPaint)
-                canvas.drawBitmap(subjectLayer, 0f, 0f, null)
-                subjectLayer.recycle()
-            } else {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = ColorMatrixColorFilter(buildColorMatrix(recipe))
-                }
-                canvas.drawBitmap(source, 0f, 0f, paint)
+            // Background gets slightly richer depth so sharp person pops naturally
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                this.colorFilter = colorFilter
             }
+            canvas.drawBitmap(blurredFull, 0f, 0f, bgPaint)
+            blurredFull.recycle()
 
-            // 2. Portrait Face / Skin Brightening Lift
-            if (recipe.faceLift > 0.02f) {
-                val cx = w * recipe.faceCenterX
-                val cy = h * recipe.faceCenterY
-                val liftRadius = max(w, h) * (recipe.subjectRadius * 0.85f).coerceAtLeast(0.18f)
-                val alpha = (recipe.faceLift * 88f).roundToInt().coerceIn(0, 68)
-                val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-                    shader = RadialGradient(
-                        cx,
-                        cy,
-                        liftRadius,
-                        intArrayOf(
-                            Color.argb(alpha, 255, 240, 224),
-                            Color.argb((alpha * 0.45f).roundToInt(), 255, 232, 210),
-                            Color.TRANSPARENT,
-                        ),
-                        floatArrayOf(0f, 0.55f, 1f),
-                        Shader.TileMode.CLAMP,
-                    )
-                }
-                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), facePaint)
+            // Cut exact person silhouette out of clarifiedSharp and layer cleanly on top
+            val subjectOnly = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val sc = Canvas(subjectOnly)
+            sc.drawBitmap(clarifiedSharp, 0f, 0f, null)
+            val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             }
-
-            // 3. Subtle Crispness / Micro-Contrast Pass
-            if (recipe.sharpness > 0.1f) {
-                val crispMatrix = ColorMatrix().apply {
-                    val s = 1f + recipe.sharpness * 0.16f
-                    val o = -128f * (s - 1f) * 0.35f
-                    set(
-                        floatArrayOf(
-                            s, 0f, 0f, 0f, o,
-                            0f, s, 0f, 0f, o,
-                            0f, 0f, s, 0f, o,
-                            0f, 0f, 0f, 1f, 0f,
-                        ),
-                    )
-                }
-                val crispPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    alpha = (recipe.sharpness * 90f).roundToInt().coerceIn(0, 85)
-                    colorFilter = ColorMatrixColorFilter(crispMatrix)
-                }
-                canvas.drawBitmap(base, 0f, 0f, crispPaint)
-            }
-
-            // 4. Cinematic Edge Vignette
-            if (recipe.vignette > 0.03f) {
-                val vigRadius = (max(w, h) * 0.78f).coerceAtLeast(100f)
-                val edgeAlpha = (recipe.vignette * 175f).roundToInt().coerceIn(0, 160)
-                val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        w / 2f,
-                        h / 2f,
-                        vigRadius,
-                        intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(edgeAlpha, 5, 10, 8)),
-                        floatArrayOf(0f, 0.56f, 1f),
-                        Shader.TileMode.CLAMP,
-                    )
-                }
-                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
-            }
-
+            sc.drawBitmap(personMask, 0f, 0f, cutPaint)
+            canvas.drawBitmap(subjectOnly, 0f, 0f, null)
+            subjectOnly.recycle()
+            clarifiedSharp.recycle()
             base
+        } else {
+            clarifiedSharp
         }
 
+        // Step 5: Clean, subtle cinematic edge vignette
+        if (recipe.vignette > 0.03f) {
+            val vigRadius = (max(w, h) * 0.80f).coerceAtLeast(100f)
+            val edgeAlpha = (recipe.vignette * 135f).roundToInt().coerceIn(0, 130)
+            val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w / 2f,
+                    h / 2f,
+                    vigRadius,
+                    intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(edgeAlpha, 8, 12, 10)),
+                    floatArrayOf(0f, 0.58f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            Canvas(output).drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
+        }
+
+        output
+    }
+
+    /**
+     * Genuine pixel-level Unsharp Mask sharpening:
+     *   output = orig + amount * (orig - localBlur)
+     * Gives real crispness to eyes, eyebrows, hair, and clothing without hazy contrast stacking.
+     */
+    private fun applyUnsharpMask(src: Bitmap, amount: Float): Bitmap {
+        val safeAmount = amount.coerceIn(0f, 1.4f)
+        if (safeAmount < 0.04f) return src
+        val w = src.width
+        val h = src.height
+        val count = w * h
+
+        // Build lightweight local blur at 1/2 scale for fast, smooth halos
+        val bw = (w / 2).coerceAtLeast(16)
+        val bh = (h / 2).coerceAtLeast(16)
+        val half = Bitmap.createScaledBitmap(src, bw, bh, true)
+        val blurredHalf = fastBoxBlur(half, radius = 1)
+        if (half != blurredHalf) half.recycle()
+        val blurred = Bitmap.createScaledBitmap(blurredHalf, w, h, true)
+        blurredHalf.recycle()
+
+        val origPix = IntArray(count)
+        val blurPix = IntArray(count)
+        src.getPixels(origPix, 0, w, 0, 0, w, h)
+        blurred.getPixels(blurPix, 0, w, 0, 0, w, h)
+        blurred.recycle()
+
+        val outPix = IntArray(count)
+        for (i in 0 until count) {
+            val o = origPix[i]
+            val b = blurPix[i]
+            val oR = (o ushr 16) and 0xFF
+            val oG = (o ushr 8) and 0xFF
+            val oB = o and 0xFF
+
+            val bR = (b ushr 16) and 0xFF
+            val bG = (b ushr 8) and 0xFF
+            val bB = b and 0xFF
+
+            val dR = oR - bR
+            val dG = oG - bG
+            val dB = oB - bB
+
+            // Threshold noise so flat skin stays smooth while real edges pop crisply
+            val edge = kotlin.math.abs(dR) + kotlin.math.abs(dG) + kotlin.math.abs(dB)
+            if (edge > 12) {
+                val nR = (oR + dR * safeAmount).roundToInt().coerceIn(0, 255)
+                val nG = (oG + dG * safeAmount).roundToInt().coerceIn(0, 255)
+                val nB = (oB + dB * safeAmount).roundToInt().coerceIn(0, 255)
+                outPix[i] = (0xFF shl 24) or (nR shl 16) or (nG shl 8) or nB
+            } else {
+                outPix[i] = o
+            }
+        }
+        return Bitmap.createBitmap(outPix, w, h, Bitmap.Config.ARGB_8888)
+    }
+
     private fun buildColorMatrix(recipe: PhotoEditRecipe): ColorMatrix {
-        val sat = ColorMatrix().apply { setSaturation(recipe.saturation) }
-        val c = recipe.contrast
-        val b = recipe.brightness * 255f
-        val warmR = recipe.warmth * 34f
-        val warmB = -recipe.warmth * 30f
+        val sat = ColorMatrix().apply { setSaturation(recipe.saturation.coerceIn(0.75f, 1.38f)) }
+        val c = recipe.contrast.coerceIn(0.90f, 1.32f)
+        val b = recipe.brightness.coerceIn(-0.22f, 0.25f) * 255f
+        // Gentle white-balance shift (less aggressive than before to prevent red/orange skin)
+        val wShift = recipe.warmth.coerceIn(-0.20f, 0.20f)
+        val warmR = wShift * 18f
+        val warmG = wShift * 2f
+        val warmB = -wShift * 22f
         val translate = 128f * (1f - c) + b
         val adjust = ColorMatrix(
             floatArrayOf(
                 c, 0f, 0f, 0f, translate + warmR,
-                0f, c, 0f, 0f, translate + (recipe.warmth * 8f),
+                0f, c, 0f, 0f, translate + warmG,
                 0f, 0f, c, 0f, translate + warmB,
                 0f, 0f, 0f, 1f, 0f,
             ),

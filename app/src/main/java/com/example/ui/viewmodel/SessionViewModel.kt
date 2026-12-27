@@ -64,7 +64,8 @@ class SessionViewModel(
             repository.activeSession.collect { session ->
                 val now = System.currentTimeMillis()
                 val hasSession = session != null && session.deviceCode == deviceCode
-                val isExpired = hasSession && now >= (session?.expiresAtMillis ?: 0L)
+                val isLifetime = hasSession && session?.expiresAtMillis == Long.MAX_VALUE
+                val isExpired = hasSession && !isLifetime && now >= (session?.expiresAtMillis ?: 0L)
                 val hasAccess = hasSession && !isExpired
 
                 _accessState.value = AccessUiState.Ready(
@@ -87,7 +88,11 @@ class SessionViewModel(
         viewModelScope.launch {
             when (val result = repository.redeemAccessKey(rawKey)) {
                 is KeyRedeemResult.Success -> {
-                    _redeemMessage.value = "সফলভাবে আনলক হয়েছে! (${result.durationDays} দিন মেয়াদ)"
+                    _redeemMessage.value = if (result.durationDays == 0) {
+                        "স্থায়ী (Lifetime) আনলক হয়েছে!"
+                    } else {
+                        "সফলভাবে আনলক হয়েছে! (${result.durationDays} দিন মেয়াদ)"
+                    }
                 }
                 is KeyRedeemResult.Failure -> {
                     _redeemError.value = result.messageBnEn

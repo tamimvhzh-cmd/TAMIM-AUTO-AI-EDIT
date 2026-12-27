@@ -70,50 +70,69 @@ data class VideoPreset(
 
 object EditPresets {
     val photoPresets: List<PhotoPreset> = listOf(
-        PhotoPreset("royal_auto", "Royal Auto") { base -> base },
-        PhotoPreset("bright_face", "Bright Face") { base ->
+        PhotoPreset("clean_hd", "Clean HD") { base ->
             base.copy(
-                styleName = "Bright Portrait Glow",
-                brightness = (base.brightness + 0.06f).coerceIn(-0.35f, 0.45f),
-                faceLift = max(base.faceLift, 0.42f),
-                backgroundBlur = max(base.backgroundBlur, 0.48f),
-                contrast = 1.12f,
-                saturation = 1.10f,
-                warmth = 0.08f,
-                vignette = 0.16f,
+                styleName = "Natural Clean HD",
+                brightness = base.brightness.coerceIn(-0.08f, 0.14f),
+                contrast = max(base.contrast, 1.08f).coerceAtMost(1.18f),
+                saturation = base.saturation.coerceIn(0.98f, 1.10f),
+                warmth = base.warmth.coerceIn(-0.08f, 0.02f),
+                faceLift = base.faceLift.coerceIn(0.06f, 0.24f),
+                backgroundBlur = base.backgroundBlur.coerceAtLeast(0.58f),
+                sharpness = max(base.sharpness, 0.62f),
+                vignette = 0.08f,
             )
         },
-        PhotoPreset("emerald_gold", "Emerald Gold") { base ->
+        PhotoPreset("portrait_glow", "Portrait Glow") { base ->
             base.copy(
-                styleName = "Emerald Gold Cinema",
-                brightness = 0.04f,
-                contrast = 1.24f,
-                saturation = 1.18f,
-                warmth = 0.16f,
-                sharpness = 0.48f,
-                vignette = 0.34f,
+                styleName = "Soft Portrait Glow",
+                brightness = (base.brightness + 0.05f).coerceIn(0.0f, 0.20f),
+                contrast = 1.10f,
+                saturation = 1.06f,
+                warmth = 0.00f,
+                faceLift = max(base.faceLift, 0.36f).coerceAtMost(0.45f),
+                backgroundBlur = max(base.backgroundBlur, 0.72f),
+                sharpness = 0.56f,
+                vignette = 0.12f,
+            )
+        },
+        PhotoPreset("vibrant_cinema", "Vibrant Cinema") { base ->
+            base.copy(
+                styleName = "Vibrant Cinema HD",
+                brightness = 0.02f,
+                contrast = 1.20f,
+                saturation = 1.22f,
+                warmth = 0.04f,
+                faceLift = 0.14f,
+                backgroundBlur = max(base.backgroundBlur, 0.68f),
+                sharpness = 0.66f,
+                vignette = 0.24f,
             )
         },
         PhotoPreset("moody_cinema", "Moody") { base ->
             base.copy(
-                styleName = "Moody Crimson Film",
-                brightness = -0.05f,
-                contrast = 1.30f,
-                saturation = 0.92f,
-                warmth = -0.08f,
-                sharpness = 0.42f,
-                vignette = 0.48f,
+                styleName = "Moody Dark Film",
+                brightness = -0.04f,
+                contrast = 1.26f,
+                saturation = 0.90f,
+                warmth = -0.06f,
+                faceLift = 0.12f,
+                backgroundBlur = max(base.backgroundBlur, 0.72f),
+                sharpness = 0.58f,
+                vignette = 0.36f,
             )
         },
-        PhotoPreset("vivid_hd", "Vivid HD") { base ->
+        PhotoPreset("royal_gold", "Royal Gold") { base ->
             base.copy(
-                styleName = "Vivid HDR Pop",
-                brightness = 0.08f,
-                contrast = 1.20f,
-                saturation = 1.34f,
-                warmth = 0.05f,
-                sharpness = 0.65f,
-                vignette = 0.12f,
+                styleName = "Emerald Gold Grade",
+                brightness = 0.02f,
+                contrast = 1.18f,
+                saturation = 1.14f,
+                warmth = 0.09f,
+                faceLift = 0.16f,
+                backgroundBlur = max(base.backgroundBlur, 0.66f),
+                sharpness = 0.60f,
+                vignette = 0.26f,
             )
         },
     )
@@ -244,89 +263,86 @@ class AiAnalysisEngine {
         )
     }
 
-    suspend fun analyzePhoto(analysisBitmap: Bitmap): PhotoEditRecipe = withContext(Dispatchers.Default) {
+    suspend fun analyzePhoto(
+        analysisBitmap: Bitmap,
+        hasPersonCutout: Boolean = false,
+    ): PhotoEditRecipe = withContext(Dispatchers.Default) {
         val stats = computeFrameStats(analysisBitmap)
-        val isPortrait = stats.skinRatio > 0.045f
+        val isPortrait = hasPersonCutout || stats.skinRatio > 0.045f
 
-        // Exposure correction based on overall brightness
+        // Gentle, natural exposure correction (never blows out skin highlights)
         val brightness = when {
-            stats.meanLum < 0.30f -> 0.22f
-            stats.meanLum < 0.42f -> 0.13f
-            stats.meanLum < 0.54f -> 0.06f
-            stats.meanLum > 0.74f -> -0.09f
-            else -> 0.02f
-        }.coerceIn(-0.35f, 0.45f)
+            stats.meanLum < 0.28f -> 0.14f
+            stats.meanLum < 0.42f -> 0.08f
+            stats.meanLum < 0.56f -> 0.03f
+            stats.meanLum > 0.72f -> -0.07f
+            else -> 0.00f
+        }.coerceIn(-0.18f, 0.22f)
 
-        // Dynamic contrast boost if photo looks flat/washed out
+        // Clean dynamic contrast boost without crushing shadows or adding mud
         val contrast = when {
-            stats.stdLum < 0.16f -> 1.28f
-            stats.stdLum < 0.23f -> 1.18f
-            stats.stdLum > 0.33f -> 1.06f
-            else -> 1.14f
-        }.coerceIn(0.85f, 1.45f)
+            stats.stdLum < 0.16f -> 1.18f
+            stats.stdLum < 0.24f -> 1.12f
+            stats.stdLum > 0.34f -> 1.04f
+            else -> 1.09f
+        }.coerceIn(0.95f, 1.30f)
 
-        // Saturation lift if dull
+        // Skin-safe saturation (keeps South Asian portraits natural, never orange/red!)
         val saturation = when {
-            stats.meanSat < 0.20f -> 1.30f
-            stats.meanSat < 0.32f -> 1.18f
-            stats.meanSat > 0.56f -> 1.02f
-            else -> 1.12f
-        }.coerceIn(0.70f, 1.55f)
+            stats.meanSat < 0.18f -> 1.14f
+            stats.meanSat < 0.30f -> 1.06f
+            stats.meanSat > 0.50f -> 0.96f
+            else -> 1.03f
+        }.coerceIn(0.88f, 1.24f)
 
-        // Auto white balance warmth shift
+        // Neutralize excessive red/yellow cast automatically!
         val warmth = when {
-            stats.colorTemp < -0.06f -> 0.16f
-            stats.colorTemp < 0.01f -> 0.08f
-            stats.colorTemp > 0.16f -> -0.07f
-            else -> 0.04f
-        }.coerceIn(-0.35f, 0.45f)
+            stats.colorTemp > 0.11f -> -0.09f
+            stats.colorTemp > 0.05f -> -0.05f
+            stats.colorTemp < -0.08f -> 0.07f
+            stats.colorTemp < -0.03f -> 0.03f
+            else -> -0.01f
+        }.coerceIn(-0.15f, 0.12f)
 
-        // Face / subject brightening lift (stronger when subject center is dark)
+        // Subtle neutral portrait lift (no warm orange wash)
         val faceLift = when {
-            isPortrait && stats.centerLum < 0.36f -> 0.52f
-            isPortrait && stats.centerLum < 0.50f -> 0.36f
-            isPortrait -> 0.24f
-            stats.centerLum < 0.38f -> 0.28f
-            else -> 0.12f
-        }.coerceIn(0.0f, 0.65f)
+            isPortrait && stats.centerLum < 0.34f -> 0.28f
+            isPortrait && stats.centerLum < 0.52f -> 0.18f
+            isPortrait -> 0.10f
+            stats.centerLum < 0.38f -> 0.14f
+            else -> 0.06f
+        }.coerceIn(0.0f, 0.45f)
 
-        // DSLR portrait bokeh proportional to outer background busyness
+        // Real full-background DSLR bokeh when ML Kit person cutout succeeded
         val backgroundBlur = when {
-            isPortrait && stats.outerEdgeEnergy > 0.09f -> 0.64f
-            isPortrait && stats.outerEdgeEnergy > 0.05f -> 0.48f
-            isPortrait -> 0.34f
-            stats.outerEdgeEnergy > 0.11f -> 0.26f
-            else -> 0.12f
+            hasPersonCutout && stats.outerEdgeEnergy > 0.06f -> 0.72f
+            hasPersonCutout -> 0.62f
+            else -> 0.0f // Never apply fake circular blur on face/non-portrait photos
         }.coerceIn(0.0f, 1.0f)
 
-        val sharpness = (if (stats.stdLum < 0.20f) 0.55f else 0.38f).coerceIn(0.0f, 1.0f)
-        val vignette = (if (isPortrait) 0.26f else 0.18f).coerceIn(0.0f, 0.75f)
-        val styleName = when {
-            isPortrait && stats.centerLum < 0.44f -> "Royal Portrait Glow"
-            isPortrait -> "DSLR Bokeh Portrait"
-            stats.meanSat < 0.22f -> "Vivid HDR Cinema"
-            else -> "Emerald Gold Auto Grade"
-        }
+        val sharpness = (if (stats.stdLum < 0.22f) 0.68f else 0.58f).coerceIn(0.0f, 1.0f)
+        val vignette = if (hasPersonCutout) 0.10f else 0.08f
+        val styleName = if (hasPersonCutout) "Natural Clean HD" else "Crisp Clear HD"
 
         val steps = buildList {
-            if (brightness > 0.08f) add("Exposure Boost (+${(brightness * 100).toInt()}%) — ছবির আলো বাড়ানো হয়েছে")
-            else if (brightness < -0.03f) add("Highlight Recovery — অতিরিক্ত আলো ব্যালান্স করা হয়েছে")
-            else add("Auto Exposure Balance — প্রাকৃতিক আলো রাখা হয়েছে")
-
-            add("Face Lift (${(faceLift * 100).toInt()}%) — মুখ ও সাবজেক্ট উজ্জ্বল করা হয়েছে")
-            if (backgroundBlur >= 0.30f) {
-                add("DSLR Bokeh (${(backgroundBlur * 100).toInt()}%) — ব্যাকগ্রাউন্ড স্মুথ ব্লার করা হয়েছে")
+            if (hasPersonCutout) {
+                add("AI Person Cutout — মানুষ একদম ক্লিয়ার রেখে পুরো ব্যাকগ্রাউন্ড স্মুথ ব্লার (${(backgroundBlur * 100).toInt()}%)")
             } else {
-                add("Soft Depth Blur (${(backgroundBlur * 100).toInt()}%) — ব্যাকগ্রাউন্ড পরিষ্কার রাখা হয়েছে")
+                add("Full-Frame Crisp HD — সম্পূর্ণ ছবি পরিষ্কার ও শার্প রাখা হয়েছে")
             }
-            add("Contrast ${"%.2f".format(contrast)}x & Color Grade — সিনেমাটিক লুক যুক্ত হয়েছে")
-            add("Crisp Sharpness (${(sharpness * 100).toInt()}%) & Vignette ফিনিশ")
+            add("Unsharp Mask Clarity (${(sharpness * 100).toInt()}%) — চোখ, চুল ও ডিটেইল শার্প করা হয়েছে")
+            if (warmth < -0.03f) {
+                add("Red/Yellow Cast Fix — অতিরিক্ত লালচে ভাব কমিয়ে ন্যাচারাল টোন রাখা হয়েছে")
+            } else {
+                add("Auto White Balance — প্রাকৃতিক স্কিন টোন সংরক্ষিত")
+            }
+            add("Clean Exposure (${"%+.0f".format(brightness * 100)}%) & Contrast ${"%.2f".format(contrast)}x")
         }
 
-        val summaryBn = if (isPortrait) {
-            "ছবিতে পোর্ট্রেট/মুখ শনাক্ত হয়েছে। মুখের আলো (${(faceLift * 100).toInt()}%) বাড়িয়ে, ব্যাকগ্রাউন্ডে স্মার্ট DSLR বোকেহ ব্লার (${(backgroundBlur * 100).toInt()}%) এবং সিনেমাটিক কালার গ্রেড অটো-অ্যাপ্লাই করা হয়েছে।"
+        val summaryBn = if (hasPersonCutout) {
+            "অফলাইন ML Kit দিয়ে মানুষের মুখ, চুল ও শরীর নিখুঁতভাবে আলাদা করে শুধু পুরো ব্যাকগ্রাউন্ড ব্লার (${(backgroundBlur * 100).toInt()}%) এবং লালচে ভাব ছাড়াই ক্লিন HD শার্পনেস যুক্ত করা হয়েছে।"
         } else {
-            "ছবির আলো, কনট্রাস্ট, স্যাচুরেশন ও রঙের ভারসাম্য বিশ্লেষণ করে এক ক্লিকে প্রফেশনাল HDR ও সিনেমাটিক কালার গ্রেড প্রয়োগ করা হয়েছে।"
+            "ছবিটি বিশ্লেষণ করে লালচে ভাব ছাড়াই ন্যাচারাল আলো, কনট্রাস্ট ও HD শার্পনেস যুক্ত করা হয়েছে। নিচ থেকে Clean HD, Portrait Glow অথবা Vibrant Cinema বেছে নিন।"
         }
 
         PhotoEditRecipe(
@@ -343,7 +359,11 @@ class AiAnalysisEngine {
             faceCenterY = stats.skinWeightY,
             subjectRadius = if (isPortrait) 0.36f else 0.44f,
             summaryBn = summaryBn,
-            summaryEn = "Smart on-device analysis applied exposure, face lift, bokeh blur, and color grading.",
+            summaryEn = if (hasPersonCutout) {
+                "ML Kit person cutout applied true background bokeh, neutral color balance, and HD unsharp clarity."
+            } else {
+                "Clean neutral white balance, dynamic contrast, and unsharp-mask clarity applied."
+            },
             appliedSteps = steps,
         )
     }

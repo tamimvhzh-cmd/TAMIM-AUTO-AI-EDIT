@@ -106,20 +106,28 @@ fun VideoEditorScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Video Preview Player
+        // Video Preview Player / Unclipped Empty Upload Card
         item {
+            val isLoadedState = state.sourceUri != null || state.isInspecting
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = Color(0xFF0A110E),
                 border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 11f),
+                modifier = if (isLoadedState) {
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 11f)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
             ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = if (isLoadedState) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
                     when {
                         state.isInspecting -> {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -131,11 +139,13 @@ fun VideoEditorScreen(
                         state.sourceUri == null -> {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(24.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 32.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(68.dp)
+                                        .size(72.dp)
                                         .clip(CircleShape)
                                         .background(CrimsonContainer),
                                     contentAlignment = Alignment.Center,
@@ -144,23 +154,24 @@ fun VideoEditorScreen(
                                         imageVector = Icons.Rounded.VideoLibrary,
                                         contentDescription = "Upload Video",
                                         tint = GoldBright,
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(36.dp),
                                     )
                                 }
-                                Spacer(Modifier.height(12.dp))
+                                Spacer(Modifier.height(14.dp))
                                 Text(
                                     text = "AI সিনেমাটিক ভিডিও এডিটর",
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = GoldBright,
                                     textAlign = TextAlign.Center,
                                 )
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "১০ সেকেন্ড থেকে ৫+ মিনিটের ভিডিও দিন — AI নিজে থেকেই কাট, স্লো-মো, ব্যাকগ্রাউন্ড ও কালার গ্রেডিং সাজিয়ে MP4 এক্সপোর্ট করবে।",
+                                    text = "১০ সেকেন্ড থেকে ৫+ মিনিটের ভিডিও দিন — অফলাইনেই কাট, স্লো-মো, ও Cinema LUT কালার গ্রেডিং সাজিয়ে MP4 এক্সপোর্ট করবে।",
                                     style = MaterialTheme.typography.bodyMedium,
                                     textAlign = TextAlign.Center,
+                                    color = MutedGoldText,
                                 )
-                                Spacer(Modifier.height(16.dp))
+                                Spacer(Modifier.height(22.dp))
                                 Button(
                                     onClick = {
                                         videoPicker.launch(
@@ -173,12 +184,18 @@ fun VideoEditorScreen(
                                     ),
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
-                                        .height(50.dp)
+                                        .fillMaxWidth()
+                                        .height(54.dp)
                                         .testTag("upload_video_empty_button"),
                                 ) {
-                                    Icon(Icons.Rounded.MovieCreation, contentDescription = null)
+                                    Icon(Icons.Rounded.MovieCreation, contentDescription = null, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Upload Video • ভিডিও দিন")
+                                    Text(
+                                        text = "Upload Video • ভিডিও দিন",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
                             }
                         }
@@ -252,12 +269,13 @@ fun VideoEditorScreen(
                             )
                         },
                         border = BorderStroke(1.dp, RoyalSurfaceBorder),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
                             .weight(0.9f)
-                            .height(52.dp)
+                            .height(50.dp)
                             .testTag("change_video_button"),
                     ) {
-                        Text("Change", color = IvoryText)
+                        Text("Change", color = IvoryText, maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = onRunAutoEdit,
@@ -267,14 +285,19 @@ fun VideoEditorScreen(
                             contentColor = OnGoldDark,
                         ),
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
                             .weight(1.45f)
-                            .height(52.dp)
+                            .height(50.dp)
                             .testTag("auto_edit_video_button"),
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (state.plan == null) "AI Auto Edit Video" else "Re-Analyze AI")
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (state.plan == null) "Auto Edit Video" else "Re-Edit AI",
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }

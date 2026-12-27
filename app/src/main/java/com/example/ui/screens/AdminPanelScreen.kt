@@ -233,6 +233,7 @@ private fun CreateKeyTab(
 ) {
     var targetDevice by remember { mutableStateOf("") }
     var daysInput by remember { mutableStateOf("1") }
+    var isLifetime by remember { mutableStateOf(false) }
     var noteInput by remember { mutableStateOf("") }
     val presets = listOf(1, 2, 3, 5, 7, 15, 30)
 
@@ -292,7 +293,7 @@ private fun CreateKeyTab(
                     }
 
                     Text(
-                        text = "মেয়াদ (Days)",
+                        text = "মেয়াদ (Days বা Lifetime স্থায়ী)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MutedGoldText,
                     )
@@ -302,11 +303,32 @@ private fun CreateKeyTab(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        FilterChip(
+                            selected = isLifetime,
+                            onClick = { isLifetime = true },
+                            label = { Text("Lifetime • স্থায়ী") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EmeraldPrimary,
+                                selectedLabelColor = IvoryText,
+                                containerColor = Color(0xFF0A120E),
+                                labelColor = GoldBright,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isLifetime,
+                                borderColor = GoldPrimary.copy(alpha = 0.65f),
+                                selectedBorderColor = EmeraldBright,
+                            ),
+                            modifier = Modifier.testTag("admin_days_chip_lifetime"),
+                        )
                         presets.forEach { d ->
-                            val selected = daysInput == d.toString()
+                            val selected = !isLifetime && daysInput == d.toString()
                             FilterChip(
                                 selected = selected,
-                                onClick = { daysInput = d.toString() },
+                                onClick = {
+                                    isLifetime = false
+                                    daysInput = d.toString()
+                                },
                                 label = { Text("${d}D") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = GoldPrimary,
@@ -319,18 +341,34 @@ private fun CreateKeyTab(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = daysInput,
-                        onValueChange = { daysInput = it.filter { ch -> ch.isDigit() }.take(3) },
-                        label = { Text("Custom Days (1–365)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = adminFieldColors(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_custom_days_input"),
-                    )
+                    if (isLifetime) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = EmeraldContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, EmeraldBright.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "সারা জীবনের জন্য (Lifetime) পাসওয়ার্ড — শুধু এই ফোনে একবার ব্যবহার হবে, কখনো মেয়াদ শেষ হবে না।",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFFBFF7DE),
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = daysInput,
+                            onValueChange = { daysInput = it.filter { ch -> ch.isDigit() }.take(3) },
+                            label = { Text("Custom Days (1–365)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = adminFieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_custom_days_input"),
+                        )
+                    }
 
                     OutlinedTextField(
                         value = noteInput,
@@ -346,7 +384,7 @@ private fun CreateKeyTab(
 
                     Button(
                         onClick = {
-                            val d = daysInput.toIntOrNull()?.coerceIn(1, 365) ?: 1
+                            val d = if (isLifetime) 0 else (daysInput.toIntOrNull()?.coerceIn(1, 365) ?: 1)
                             onGenerate(targetDevice, d, noteInput)
                         },
                         enabled = !isBusy && targetDevice.isNotBlank(),
@@ -365,7 +403,7 @@ private fun CreateKeyTab(
                         } else {
                             Icon(Icons.Rounded.VpnKey, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Generate Locked Password")
+                            Text(if (isLifetime) "Generate Lifetime Password" else "Generate Locked Password")
                         }
                     }
                 }
@@ -389,8 +427,9 @@ private fun CreateKeyTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val validityLabel = if (key.durationDays == 0) "LIFETIME" else "${key.durationDays} DAY"
                             Text("Generated Key Ready!", color = EmeraldBright, fontWeight = FontWeight.Bold)
-                            RoyalStatusPill(text = "${key.durationDays} DAY", accentColor = GoldBright)
+                            RoyalStatusPill(text = validityLabel, accentColor = GoldBright)
                         }
                         Text(
                             text = key.keyCode,
@@ -423,8 +462,9 @@ private fun CreateKeyTab(
                             }
                             OutlinedButton(
                                 onClick = {
+                                    val vText = if (key.durationDays == 0) "Lifetime (স্থায়ী)" else "${key.durationDays} Day(s)"
                                     onShare(
-                                        "TAMIM AUTO EDIT AI\nPassword: ${key.keyCode}\nDevice: ${key.targetDeviceCode}\nValidity: ${key.durationDays} Day(s)",
+                                        "TAMIM AUTO EDIT AI\nPassword: ${key.keyCode}\nDevice: ${key.targetDeviceCode}\nValidity: $vText",
                                     )
                                 },
                                 border = BorderStroke(1.dp, GoldBright),
@@ -496,8 +536,16 @@ private fun KeysRegistryTab(
                             color = GoldBright,
                         )
                         RoyalStatusPill(
-                            text = if (isBanned) "BANNED" else "${entry.durationDays}D ACTIVE",
-                            accentColor = if (isBanned) StatusBanned else StatusActive,
+                            text = when {
+                                isBanned -> "BANNED"
+                                entry.durationDays == 0 -> "LIFETIME"
+                                else -> "${entry.durationDays}D ACTIVE"
+                            },
+                            accentColor = when {
+                                isBanned -> StatusBanned
+                                entry.durationDays == 0 -> GoldBright
+                                else -> StatusActive
+                            },
                         )
                     }
                     Text(
@@ -518,7 +566,8 @@ private fun KeysRegistryTab(
                         }
                         IconButton(
                             onClick = {
-                                onShare("TAMIM AUTO EDIT AI\nPassword: ${entry.keyCode}\nDevice: ${entry.targetDeviceCode}\nDays: ${entry.durationDays}")
+                                val vText = if (entry.durationDays == 0) "Lifetime" else "${entry.durationDays} Days"
+                                onShare("TAMIM AUTO EDIT AI\nPassword: ${entry.keyCode}\nDevice: ${entry.targetDeviceCode}\nValidity: $vText")
                             },
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = "Share", tint = EmeraldBright)

@@ -58,7 +58,7 @@ class LocalAccessRepository(context: Context) {
         val cleanKey = rawInput.trim().uppercase().replace(" ", "")
         if (!DeviceLicenseEngine.ACCESS_KEY_REGEX.matches(cleanKey)) {
             return@withContext KeyRedeemResult.Failure(
-                "পাসওয়ার্ড ফরম্যাট সঠিক নয়।\nউদাহরণ: TAMIM-EDIT-1DAY-A7K9P2M",
+                "পাসওয়ার্ড ফরম্যাট সঠিক নয়।\nউদাহরণ: TAMIM-EDIT-1DAY-A7K9P2M বা TAMIM-EDIT-LIFE-A7K9P2M",
             )
         }
 
@@ -88,7 +88,11 @@ class LocalAccessRepository(context: Context) {
             )
 
         val now = System.currentTimeMillis()
-        val expiresAt = now + (verified.durationDays * 86_400_000L)
+        val expiresAt = if (verified.isLifetime) {
+            Long.MAX_VALUE
+        } else {
+            now + (verified.durationDays * 86_400_000L)
+        }
 
         // Atomically mark key as permanently consumed and persist the unlocked session until expiry
         db.withTransaction {
@@ -166,7 +170,7 @@ class LocalAccessRepository(context: Context) {
                     IllegalArgumentException("সঠিক Device Code দিন (উদাহরণ: TM-8K2P-4N9X)।"),
                 )
             }
-            val safeDays = durationDays.coerceIn(1, 365)
+            val safeDays = if (durationDays <= 0) DeviceLicenseEngine.LIFETIME_DAYS else durationDays.coerceIn(1, 365)
             val generated = DeviceLicenseEngine.generateDeviceLockedKey(normalizedDevice, safeDays)
             val entity = IssuedKeyEntity(
                 keyCode = generated,
@@ -226,6 +230,7 @@ class LocalAccessRepository(context: Context) {
 
 fun formatRemainingDuration(expiresAtMillis: Long?, nowMillis: Long = System.currentTimeMillis()): String {
     if (expiresAtMillis == null) return "Inactive"
+    if (expiresAtMillis == Long.MAX_VALUE) return "LIFETIME • স্থায়ী"
     val diff = expiresAtMillis - nowMillis
     if (diff <= 0L) return "Expired"
     val totalMinutes = diff / 60_000L

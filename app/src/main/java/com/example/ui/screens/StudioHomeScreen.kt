@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,7 +53,6 @@ import com.example.data.AppPublicConfig
 import com.example.data.formatRemainingDuration
 import com.example.ui.components.TamimBrandLogo
 import com.example.ui.components.TelegramHelpSheet
-import com.example.ui.components.TelegramSupportFab
 import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.EmeraldBright
@@ -119,6 +119,16 @@ fun StudioHomeScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = { showTelegramSheet = true },
+                        modifier = Modifier.testTag("studio_telegram_help_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SupportAgent,
+                            contentDescription = "Telegram Help",
+                            tint = EmeraldBright,
+                        )
+                    }
+                    IconButton(
                         onClick = {
                             onClearAdminPinError()
                             showAdminPinDialog = true
@@ -135,7 +145,6 @@ fun StudioHomeScreen(
                             tint = GoldBright,
                         )
                     }
-                    Spacer(Modifier.width(4.dp))
                     IconButton(
                         onClick = { showLogoutConfirm = true },
                         modifier = Modifier.testTag("studio_sign_out_button"),
@@ -151,9 +160,6 @@ fun StudioHomeScreen(
                     containerColor = Color(0xCC0A110E),
                 ),
             )
-        },
-        floatingActionButton = {
-            TelegramSupportFab(onClick = { showTelegramSheet = true })
         },
         bottomBar = {
             NavigationBar(
@@ -205,6 +211,7 @@ fun StudioHomeScreen(
                     onSelectPreset = editorViewModel::applyPhotoPreset,
                     onAdjustFaceLift = { v -> editorViewModel.tweakPhotoRecipe { it.copy(faceLift = v) } },
                     onAdjustBlur = { v -> editorViewModel.tweakPhotoRecipe { it.copy(backgroundBlur = v) } },
+                    onAdjustSharpness = { v -> editorViewModel.tweakPhotoRecipe { it.copy(sharpness = v) } },
                     onAdjustContrast = { v -> editorViewModel.tweakPhotoRecipe { it.copy(contrast = v) } },
                     onAdjustWarmth = { v -> editorViewModel.tweakPhotoRecipe { it.copy(warmth = v) } },
                     onAdjustSaturation = { v -> editorViewModel.tweakPhotoRecipe { it.copy(saturation = v) } },
